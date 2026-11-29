@@ -1,0 +1,467 @@
+{
+  "date": "2026-11-28",
+  "environment": {
+    "vcpus": 4,
+    "ram_gb": 15,
+    "node": "v22.23.4",
+    "python": "3.12.3",
+    "duckdb": "2.0.0",
+    "postgres_for_race_test": "16"
+  },
+  "labels": "all values measured on this date unless the key ends in _source",
+  "event_scan_public_only": {
+    "wall_seconds": 11.95,
+    "timings_seconds": {
+      "chicago_cdot": 0.0,
+      "chicago_dcase": 0.385,
+      "chicago_park_district": 0.639,
+      "extract_score_dedup": 1.512,
+      "merge_and_write": 0.023,
+      "social_and_listings": 7.577,
+      "tourism_rss": 1.813
+    },
+    "pipeline": {
+      "duplicates_merged": 23,
+      "extracted": 310,
+      "kept": 287,
+      "outside_regions": 0,
+      "outside_window": 3,
+      "raw": 313
+    },
+    "stored": {
+      "by_source": {
+        "chicago_park_district": 114,
+        "choose_chicago": 14,
+        "eventbrite": 121,
+        "south_shore_cva": 58,
+        "visit_milwaukee": 60
+      },
+      "changed": 0,
+      "new": 186,
+      "previous": 181,
+      "total": 367
+    },
+    "http_totals": {
+      "bytes": 3959603,
+      "failed": 4,
+      "ok": 20,
+      "requests": 24,
+      "retries": 0
+    },
+    "http_by_host": {
+      "allevents.in": {
+        "bytes": 673192,
+        "failed": 4,
+        "ok": 8,
+        "requests": 12,
+        "retries": 0,
+        "seconds": 1.567
+      },
+      "data.cityofchicago.org": {
+        "bytes": 123199,
+        "failed": 0,
+        "ok": 2,
+        "requests": 2,
+        "retries": 0,
+        "seconds": 1.022
+      },
+      "www.choosechicago.com": {
+        "bytes": 31270,
+        "failed": 0,
+        "ok": 2,
+        "requests": 2,
+        "retries": 0,
+        "seconds": 0.325
+      },
+      "www.eventbrite.com": {
+        "bytes": 3055201,
+        "failed": 0,
+        "ok": 4,
+        "requests": 4,
+        "retries": 0,
+        "seconds": 5.968
+      },
+      "www.southshorecva.com": {
+        "bytes": 40032,
+        "failed": 0,
+        "ok": 2,
+        "requests": 2,
+        "retries": 0,
+        "seconds": 0.85
+      },
+      "www.visitmilwaukee.org": {
+        "bytes": 36709,
+        "failed": 0,
+        "ok": 2,
+        "requests": 2,
+        "retries": 0,
+        "seconds": 0.634
+      }
+    }
+  },
+  "event_scan_data_quality": {
+    "eventbrite_undated": 121,
+    "eventbrite_total": 121,
+    "past_dated_stored": 72,
+    "not_seen_this_run_stored": 80
+  },
+  "event_scan_scheduled_runs_2026_11_26_to_28": {
+    "runs": 6,
+    "started_utc_range": "19:38-22:09",
+    "digests_written": 0
+  },
+  "permits_export": {
+    "rows": 854069,
+    "pages": 5,
+    "bytes": 442889872,
+    "seconds": 348.0,
+    "page_seconds": [
+      26.9,
+      27.2,
+      157.4,
+      64.8,
+      71.5,
+      0.2
+    ]
+  },
+  "permit_parties": {
+    "suite": "B-XFM-1 permit_parties",
+    "date": "2026-11-28",
+    "duckdb": "2.0.0",
+    "input_glob": "data/raw/permits/page-*.csv",
+    "input_rows": 854069,
+    "variants": {
+      "champion_list_index_single_scan": {
+        "median_seconds": 1.527,
+        "all_seconds": [
+          1.552,
+          1.527,
+          1.504
+        ],
+        "rows": 2959988,
+        "peak_rss_mb": 795,
+        "read_csv_operators": 1
+      },
+      "old_union_all_15_scans": {
+        "median_seconds": 5.898,
+        "all_seconds": [
+          6.231,
+          5.898,
+          5.884
+        ],
+        "rows": 2959988,
+        "peak_rss_mb": 3905,
+        "read_csv_operators": 15,
+        "same_rows_as_champion": true
+      },
+      "stage_once_then_union_all": {
+        "median_seconds": 1.67,
+        "all_seconds": [
+          1.67,
+          1.704,
+          1.631
+        ],
+        "rows": 2959988,
+        "peak_rss_mb": 3840,
+        "read_csv_operators": 0,
+        "same_rows_as_champion": true
+      },
+      "unpivot_single_scan": {
+        "median_seconds": 1.613,
+        "all_seconds": [
+          1.592,
+          1.614,
+          1.613
+        ],
+        "rows": 2959988,
+        "peak_rss_mb": 3840,
+        "read_csv_operators": 1,
+        "same_rows_as_champion": true
+      }
+    }
+  },
+  "web_snapshot": {
+    "snapshot_mb": 10.89,
+    "parse_median_ms": 61.7,
+    "heap_delta_mb": 40.3,
+    "all_data_mb": 14.62
+  },
+  "web_routes_next_start_pglite": [
+    {
+      "route": "/",
+      "status": 200,
+      "cold_ms": 1496,
+      "warm_median_ms": 36,
+      "warm_max_ms": 55,
+      "kb": 150
+    },
+    {
+      "route": "/leads",
+      "status": 200,
+      "cold_ms": 52,
+      "warm_median_ms": 33,
+      "warm_max_ms": 36,
+      "kb": 226
+    },
+    {
+      "route": "/events",
+      "status": 200,
+      "cold_ms": 59,
+      "warm_median_ms": 38,
+      "warm_max_ms": 45,
+      "kb": 500
+    },
+    {
+      "route": "/events?tab=scanner",
+      "status": 200,
+      "cold_ms": 66,
+      "warm_median_ms": 58,
+      "warm_max_ms": 59,
+      "kb": 842
+    },
+    {
+      "route": "/event-board",
+      "status": 200,
+      "cold_ms": 41,
+      "warm_median_ms": 50,
+      "warm_max_ms": 54,
+      "kb": 591
+    },
+    {
+      "route": "/prospects",
+      "status": 200,
+      "cold_ms": 35,
+      "warm_median_ms": 26,
+      "warm_max_ms": 26,
+      "kb": 479
+    },
+    {
+      "route": "/deals",
+      "status": 200,
+      "cold_ms": 20,
+      "warm_median_ms": 14,
+      "warm_max_ms": 16,
+      "kb": 91
+    },
+    {
+      "route": "/opportunities",
+      "status": 200,
+      "cold_ms": 23,
+      "warm_median_ms": 22,
+      "warm_max_ms": 24,
+      "kb": 482
+    },
+    {
+      "route": "/commercial",
+      "status": 200,
+      "cold_ms": 71,
+      "warm_median_ms": 51,
+      "warm_max_ms": 53,
+      "kb": 1063
+    }
+  ],
+  "web_server_rss_mb_after_routes": 655,
+  "assistant_payload": {
+    "toolCount": 13,
+    "toolDefsChars": 6928,
+    "toolResults": [
+      {
+        "name": "search_leads",
+        "input": {
+          "status": "open",
+          "sort": "priority",
+          "limit": 6
+        },
+        "chars": 2677,
+        "ms": 16
+      },
+      {
+        "name": "search_leads",
+        "input": {
+          "status": "all",
+          "sort": "value",
+          "limit": 15
+        },
+        "chars": 6643,
+        "ms": 9
+      },
+      {
+        "name": "get_lead",
+        "input": {
+          "lead_id": "v-porch-7569980"
+        },
+        "chars": 1965,
+        "ms": 2
+      },
+      {
+        "name": "neighborhood_stats",
+        "input": {
+          "sort_by": "growth",
+          "limit": 5
+        },
+        "chars": 1119,
+        "ms": 6
+      },
+      {
+        "name": "neighborhood_stats",
+        "input": {
+          "sort_by": "open_leads",
+          "limit": 20
+        },
+        "chars": 4289,
+        "ms": 5
+      },
+      {
+        "name": "competitors",
+        "input": {},
+        "chars": 2153,
+        "ms": 0
+      },
+      {
+        "name": "pipeline",
+        "input": {},
+        "chars": 123,
+        "ms": 1
+      },
+      {
+        "name": "my_results",
+        "input": {},
+        "chars": 414,
+        "ms": 0
+      },
+      {
+        "name": "suggested_moves",
+        "input": {},
+        "chars": 1974,
+        "ms": 4
+      },
+      {
+        "name": "commercial_projects",
+        "input": {
+          "limit": 15
+        },
+        "chars": 5320,
+        "ms": 0
+      },
+      {
+        "name": "commercial_opportunities",
+        "input": {
+          "list": "new_business",
+          "limit": 15
+        },
+        "chars": 11635,
+        "ms": 0
+      },
+      {
+        "name": "commercial_opportunities",
+        "input": {
+          "list": "open_trades",
+          "limit": 15
+        },
+        "chars": 13034,
+        "ms": 0
+      },
+      {
+        "name": "outreach_status",
+        "input": {},
+        "chars": 1186,
+        "ms": 1128
+      },
+      {
+        "name": "draft_email",
+        "input": {
+          "lead_id": "v-porch-7569980"
+        },
+        "chars": 1921,
+        "ms": 3
+      },
+      {
+        "name": "deals_status",
+        "input": {},
+        "chars": 840,
+        "ms": 2
+      }
+    ],
+    "requestBodies": [
+      {
+        "round": 0,
+        "total": 12184,
+        "system": 5076,
+        "tools": 6928,
+        "messages": 102
+      },
+      {
+        "round": 1,
+        "total": 16792,
+        "system": 5076,
+        "tools": 6928,
+        "messages": 4710
+      }
+    ],
+    "usage": {
+      "model": "claude-sonnet-5-5",
+      "rounds": 2,
+      "toolCalls": 2,
+      "toolResultChars": 3796,
+      "inputTokens": 0,
+      "outputTokens": 0,
+      "cacheReadTokens": 0,
+      "cacheWriteTokens": 0
+    }
+  },
+  "assistant_rate_limit_race": {
+    "concurrent": 120,
+    "limit": 60,
+    "trials": 5,
+    "old_admitted": [
+      120,
+      120,
+      120,
+      120,
+      120
+    ],
+    "new_admitted": [
+      60,
+      60,
+      60,
+      60,
+      60
+    ],
+    "rerun_old_admitted": [
+      120,
+      120,
+      119,
+      120,
+      120
+    ],
+    "rerun_new_admitted": [
+      60,
+      60,
+      60,
+      60,
+      60
+    ]
+  },
+  "tests": {
+    "python_unit_tests": 37,
+    "python_engine_statement_coverage_pct_before": 12,
+    "python_engine_statement_coverage_pct_after": 17,
+    "web_unit_tests": 7
+  },
+  "repo": {
+    "public": true,
+    "commits_on_main": 91,
+    "days": 11,
+    "fork_pr_minutes_to_merge": [
+      6,
+      1
+    ]
+  },
+  "privacy_exposure_in_tracked_json": {
+    "block_party_hosts_named": 2724,
+    "block_party_hosts_with_mailing": 2720,
+    "individual_owners_with_name_and_mailing": 3094,
+    "owner_names_total": 6536,
+    "buyer_names": 2424
+  }
+}

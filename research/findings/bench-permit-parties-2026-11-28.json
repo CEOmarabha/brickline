@@ -1,0 +1,56 @@
+{
+  "suite": "B-XFM-1 permit_parties",
+  "date": "2026-11-28",
+  "duckdb": "2.0.0",
+  "input_glob": "data/raw/permits/page-*.csv",
+  "input_rows": 854069,
+  "variants": {
+    "champion_list_index_single_scan": {
+      "median_seconds": 1.527,
+      "all_seconds": [
+        1.552,
+        1.527,
+        1.504
+      ],
+      "rows": 2959988,
+      "peak_rss_mb": 795,
+      "read_csv_operators": 1
+    },
+    "old_union_all_15_scans": {
+      "median_seconds": 5.898,
+      "all_seconds": [
+        6.231,
+        5.898,
+        5.884
+      ],
+      "rows": 2959988,
+      "peak_rss_mb": 3905,
+      "read_csv_operators": 15,
+      "same_rows_as_champion": true
+    },
+    "stage_once_then_union_all": {
+      "median_seconds": 1.67,
+      "all_seconds": [
+        1.67,
+        1.704,
+        1.631
+      ],
+      "rows": 2959988,
+      "peak_rss_mb": 3840,
+      "read_csv_operators": 0,
+      "same_rows_as_champion": true
+    },
+    "unpivot_single_scan": {
+      "median_seconds": 1.613,
+      "all_seconds": [
+        1.592,
+        1.614,
+        1.613
+      ],
+      "rows": 2959988,
+      "peak_rss_mb": 3840,
+      "read_csv_operators": 1,
+      "same_rows_as_champion": true
+    }
+  }
+}
