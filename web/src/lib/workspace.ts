@@ -7,16 +7,18 @@ import { UserError } from "@/lib/action-result";
 import { sql } from "@/lib/db";
 import type { TradeKey } from "@/lib/snapshot";
 import { DEFAULT_TARGET, resolveTarget, type TargetKey } from "@/lib/targets";
+import { simulatedViewerAllowed } from "@/lib/viewer-policy";
 import { getIdentity } from "../../cursor/identity";
 
 /**
  * The signed-in owner, as `<stage>:<sub>`. The stage prefix keeps preview sessions out of production data.
- * Returns null when no verified viewer is on the request.
+ * Returns null when no verified viewer is on the request, and for a simulated viewer in a production build.
  */
 export const viewerId = cache(async (): Promise<string | null> => {
   await connection();
   const identity = await getIdentity(await headers());
   if (!identity.verified) return null;
+  if (identity.simulated && !simulatedViewerAllowed()) return null;
   return `${identity.stage}:${identity.sub}`;
 });
 
