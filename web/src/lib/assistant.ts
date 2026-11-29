@@ -6,14 +6,48 @@ import { runTool, TOOL_DEFS, type ToolContext } from "@/lib/assistant-tools";
 import { count, dateLabel, exactMoney, money } from "@/lib/format";
 import { MIN_DECIDED } from "@/lib/outcomes";
 import { isTradeTarget, type ListTargetKey, targetLabel } from "@/lib/targets";
+import { fitToolResult } from "@/lib/tool-result";
 import { LEAD_FOLLOW_UP_DAYS, workspaceLabel } from "@/lib/workspace";
 
 const API_URL = "https://api.anthropic.com/v1/messages";
 const MAX_TOOL_ROUNDS = 6;
 const REQUEST_TIMEOUT_MS = 45_000;
+const MAX_TOOL_RESULT_CHARS = 30_000;
 
 export function assistantConfigured(): boolean {
   return Boolean(process.env.ANTHROPIC_API_KEY?.trim());
+}
+
+/** What one question cost: filled in round by round, so a failed request still reports what it used. */
+export interface AssistantUsage {
+  model: string;
+  rounds: number;
+  toolCalls: number;
+  toolResultChars: number;
+  inputTokens: number;
+  outputTokens: number;
+  cacheReadTokens: number;
+  cacheWriteTokens: number;
+}
+
+export function emptyUsage(): AssistantUsage {
+  return {
+    model: "",
+    rounds: 0,
+    toolCalls: 0,
+    toolResultChars: 0,
+    inputTokens: 0,
+    outputTokens: 0,
+    cacheReadTokens: 0,
+    cacheWriteTokens: 0,
+  };
+}
+
+interface ApiUsage {
+  input_tokens?: number;
+  output_tokens?: number;
+  cache_read_input_tokens?: number;
+  cache_creation_input_tokens?: number;
 }
 
 export interface ChatTurn {
@@ -82,10 +116,15 @@ function systemPrompt(ctx: ToolContext): string {
   ].join("\n");
 }
 
-export async function askAssistant(history: ChatTurn[], ctx: ToolContext): Promise<{ reply: string; tools: string[] }> {
+export async function askAssistant(
+  history: ChatTurn[],
+  ctx: ToolContext,
+  usage: AssistantUsage = emptyUsage(),
+): Promise<{ reply: string; tools: string[] }> {
   const key = process.env.ANTHROPIC_API_KEY?.trim();
   if (!key) throw new Error("ANTHROPIC_API_KEY is not set");
   const model = process.env.ASSISTANT_MODEL?.trim() || "claude-sonnet-5-5";
+  usage.model = model;
   const messages: { role: "user" | "assistant"; content: string | Block[] }[] = history.map((t) => ({
     role: t.role,
     content: t.content,
@@ -93,6 +132,7 @@ export async function askAssistant(history: ChatTurn[], ctx: ToolContext): Promi
   const used: string[] = [];
 
   for (let round = 0; round <= MAX_TOOL_ROUNDS; round++) {
+    usage.rounds = round + 1;
     const res = await fetch(API_URL, {
       method: "POST",
       signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -110,7 +150,11 @@ export async function askAssistant(history: ChatTurn[], ctx: ToolContext): Promi
     if (!res.ok) {
       throw new Error(`Assistant request failed (${res.status})`);
     }
-    const data = (await res.json()) as { content: Block[]; stop_reason: string };
+    const data = (await res.json()) as { content: Block[]; stop_reason: string; usage?: ApiUsage };
+    usage.inputTokens += data.usage?.input_tokens ?? 0;
+    usage.outputTokens += data.usage?.output_tokens ?? 0;
+    usage.cacheReadTokens += data.usage?.cache_read_input_tokens ?? 0;
+    usage.cacheWriteTokens += data.usage?.cache_creation_input_tokens ?? 0;
     messages.push({ role: "assistant", content: data.content });
     const calls = data.content.filter((b): b is Extract<Block, { type: "tool_use" }> => b.type === "tool_use");
     if (data.stop_reason !== "tool_use" || calls.length === 0) {
@@ -132,7 +176,10 @@ export async function askAssistant(history: ChatTurn[], ctx: ToolContext): Promi
           } catch {
             result = { error: "Tool failed" };
           }
-          return { type: "tool_result", tool_use_id: c.id, content: JSON.stringify(result).slice(0, 30_000) };
+          const content = fitToolResult(result, MAX_TOOL_RESULT_CHARS);
+          usage.toolCalls += 1;
+          usage.toolResultChars += content.length;
+          return { type: "tool_result", tool_use_id: c.id, content };
         }),
       ),
     });
