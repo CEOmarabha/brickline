@@ -2,8 +2,9 @@ name: Daily event-lead scan
 
 on:
   schedule:
-    # 12:00 UTC = 6 AM CST / 7 AM CDT; 13:00 UTC = 7 AM CST / 8 AM CDT.
-    # --require-chicago-hour keeps only the 7 AM America/Chicago slot.
+    # 12:00 UTC = 6 AM CST / 7 AM CDT; 13:00 UTC = 7 AM CST / 8 AM CDT. GitHub often starts these hours late.
+    # --require-chicago-hour runs once per America/Chicago day: the first trigger at or after 07:00 scans,
+    # earlier triggers and later ones on a day that already has a digest do nothing.
     - cron: "0 12 * * *"
     - cron: "0 13 * * *"
   workflow_dispatch:

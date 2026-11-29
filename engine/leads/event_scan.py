@@ -39,6 +39,7 @@ from engine.leads import event_extract, event_store
 from engine.leads.event_models import chicago_now, chicago_today
 
 METRICS_DIR = Path("data/metrics")
+DIGEST_HOUR = 7
 
 
 def collect_all(*, public_only: bool, timings: dict[str, float] | None = None) -> tuple[list, list[dict]]:
@@ -120,9 +121,17 @@ def write_metrics(metrics: dict, *, as_of: str, directory: Path = METRICS_DIR) -
 def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
     load_dotenv_secrets()
     now = chicago_now()
-    if require_chicago_hour and now.hour != 7:
-        print(f"skip: local Chicago time is {now.isoformat()}, digest runs at 07:00 America/Chicago")
-        return 0
+    if require_chicago_hour:
+        # GitHub starts scheduled runs late (7-9 hours late on 2026-11-26..28), so an exact-hour gate never
+        # fired. Run once per Chicago day, on the first trigger at or after 07:00.
+        if now.hour < DIGEST_HOUR:
+            print(
+                f"skip: local Chicago time is {now.isoformat()}, the digest runs from 07:00 America/Chicago"
+            )
+            return 0
+        if event_store.digest_as_of() == now.date().isoformat():
+            print(f"skip: the {now.date().isoformat()} America/Chicago digest already exists")
+            return 0
     started = time.monotonic()
     reset_request_stats()
     event_extract.reset_llm_stats()
@@ -198,7 +207,7 @@ def main() -> int:
     ap.add_argument(
         "--require-chicago-hour",
         action="store_true",
-        help="no-op unless the local America/Chicago hour is 7 (for dual UTC cron entries)",
+        help="once per America/Chicago day: no-op before 07:00 or when today's digest already exists",
     )
     args = ap.parse_args()
     use_llm = not args.no_llm and event_extract.llm_available()

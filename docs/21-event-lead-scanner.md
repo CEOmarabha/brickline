@@ -13,7 +13,7 @@ python -m engine.leads.event_scan --public-only --no-llm
 # Full run: public + listings + social (sessions/tokens if configured)
 python -m engine.leads.event_scan
 
-# Dual UTC cron helper: no-op unless the local Chicago clock is 07:00
+# Once per Chicago day: no-op before 07:00 America/Chicago or when today's digest already exists
 python -m engine.leads.event_scan --require-chicago-hour
 ```
 
@@ -28,6 +28,8 @@ scripts/setup-mac-event-scanner.sh
 Installs Python deps and Playwright Chromium, copies `secrets/event-scanner.env`, optionally saves FB/IG/TikTok sessions, and installs a launchd job at **6:30 AM America/Chicago**. Set the Mac timezone to America/Chicago (System Settings → General → Date & Time). The wrapper also no-ops unless the Chicago hour is 06. Logs: `data/event-scan.launchd.log` (gitignored). Flags: `--skip-sessions`, `--skip-launchd`.
 
 **GitHub Actions stays public-only.** `.github/workflows/event-scan.yml` always runs `--public-only --no-llm --require-chicago-hour` (no session cookies). Use launchd on a trusted Mac for authenticated social.
+
+The gate used to require the Chicago hour to be exactly 7. GitHub started every scheduled run from 2026-11-26 to 2026-11-28 between 19:38 and 22:09 UTC (7–9 hours late), so all six runs skipped and no digest was written. Since 2026-11-28 the first trigger at or after 07:00 Chicago time scans, and later triggers that day do nothing.
 
 Optional Postgres: set `DATABASE_URL` and apply `web/migrations/009_event_leads.sql`. The Python job upserts rows and leaves `review_status` alone; `web/scripts/upsert-event-leads.mjs` can load the JSON when Python has no `psycopg`. When `DATABASE_URL` is unset, review status (new / approved / rejected / contacted) is written to gitignored `data/event-lead-reviews.json` so local PGlite (in-memory) does not lose it across restarts. The next scan overlays that file.
 
