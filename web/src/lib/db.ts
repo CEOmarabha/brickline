@@ -4,9 +4,11 @@ import { readdir, readFile } from "node:fs/promises";
 import path from "node:path";
 import { PGlite } from "@electric-sql/pglite";
 import pg from "pg";
+import { onPublishedHost } from "@/lib/storage-mode";
 
 const databaseUrl = process.env.DATABASE_URL?.trim() ?? "";
 let pool: pg.Pool | undefined;
+let warnedTemporary = false;
 
 function getPool(): pg.Pool {
   if (!pool) {
@@ -25,6 +27,10 @@ const shared = globalThis as typeof globalThis & { __bricklineLocalDb?: Promise<
 export async function sql<T = Record<string, unknown>>(text: string, params: unknown[] = []): Promise<T[]> {
   if (databaseUrl !== "") {
     return (await getPool().query(text, params)).rows as T[];
+  }
+  if (!warnedTemporary && onPublishedHost()) {
+    warnedTemporary = true;
+    console.error("database: DATABASE_URL is not set on this published app; saves live in memory and are lost on restart");
   }
   shared.__bricklineLocalDb ??= startLocal().catch((error: unknown) => {
     shared.__bricklineLocalDb = undefined;
