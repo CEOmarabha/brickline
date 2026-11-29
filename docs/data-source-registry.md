@@ -100,6 +100,8 @@ Overture Places now also keeps `socials` (business-page links; 279,614 of 511,48
 
 ## Daily event-lead scanner (2026-11-25, `docs/21`)
 
+Per-source collection permission (allowed / conditional / restricted) for Event Radar sources is tracked in `docs/25` §2 under the source-specific policy (D-032, 2026-11-28).
+
 | ID | Source | Endpoint | Coverage | Cadence / lag | Key fields | Access & cost | Reliability notes | Status |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | CHI-PARK-EVENTS | Chicago Park District outdoor event permits | `data.cityofchicago.org/resource/pk66-w54g.json` | City parks; live probe 2026-11-25: 126,599 Approved, 16,265 Tentative | Daily | park, dates, event type, permit status, organization (requestor names **never selected**) | Free Socrata | Scanner keeps Tentative / Waiting Decision / On Hold plus every upcoming wedding/social venue rental | **Verified** (`engine/collect/event_feeds.py`) |

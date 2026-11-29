@@ -51,6 +51,8 @@ Optional Postgres: set `DATABASE_URL` and apply `web/migrations/009_event_leads.
 
 Omar accepted the account risk: collectors log in as **the team's own real accounts**, never newly created fakes. There is no captcha-solving service and no account-creation automation.
 
+**Status since 2026-11-28 (D-032):** under the source-specific collection policy this logged-in automation is classed "restricted", because Meta's terms forbid automated collection even when logged in (`docs/18`). The code stays as it is and runs only on a founder's Mac; do not add platforms, pages or volume until the founder decides between keeping it with the risk accepted, a licensed provider, or a manual review queue (`docs/28` Q1). GitHub Actions never runs it.
+
 Two runtimes, tried in order:
 
 1. **Playwright** with stored `storage_state` (preferred) or exported cookies converted to `storage_state`.
