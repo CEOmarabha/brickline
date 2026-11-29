@@ -61,6 +61,7 @@
 | Condition (first match wins) | Route |
 | --- | --- |
 | Outside the three regions, opted out, or a private person reachable only by a channel they did not use publicly | reject |
+| Intent level 1–3 and a partner with an active per-result agreement covers the service (`docs/29`) | per-result introduction (RaaS): introduce, record the introduction, bill on the verified result |
 | Intent level 1–2, event within 60 days, a partner covers every essential service | personal brokerage (1–2 services) or multi-service coordination (3+ services and est. value above the founder's threshold) |
 | Intent level 1–3, no partner covers it | simple referral if a referral agreement exists, else human research to find a vendor |
 | Intent level 3–5 with a reachable organizer and value above threshold | founder outreach (one message), then brokerage if they reply |

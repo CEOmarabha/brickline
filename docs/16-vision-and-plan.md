@@ -10,6 +10,8 @@
 
 **Where we are (2026-11-28, `docs/22`).** Built and verified: the weekly public-records engine, 7,528 property and business leads, 17 lifecycles, the event board, the daily event scanner, the deal pipeline and the assistant. Measured this week: the daily scanner had produced no digest since it merged (fixed); 20% of stored event leads were past-dated; the rule "intent" flag marks announcements as vendor needs; the public repository exposes private individuals' names and addresses. Not known from here: any business outcome (deals live in production Postgres).
 
+**How it earns (D-034, 2026-11-29):** results as a service: vendors, contractors and list buyers pay for verified results (a booked event, a won job, a new account), checked against public permits and licenses where possible; fee levels are tested, not assumed (`docs/29`).
+
 **Now:** the owner makes the repository private; then the immediate work package in `docs/28` §4 (event store hygiene, structured event metadata, intent rule fixes, warehouse metrics, auth tests). **Next:** canonical events, the intent classifier with a labeled set, vendor offerings and the three-package estimate (`docs/26`). **Later, gated on data:** model routing and gateways, the router learning from outcomes, cross-industry timelines, computer-use research agents.
 
 **Never (unchanged):** bulk DMs or follows, fake accounts, captcha-solving, bypassing access controls or a source's restrictions, reselling rentals or contracting in Brickline's own name, autodialed or AI calls, texts without consent, private persons' phones or emails in shipped files.

@@ -51,7 +51,7 @@ Status: **exists** (harness committed and run), **partial**, **new** (specified 
 | **B-REC** workflow recovery | Interrupt and resume | scripted kills during sync, scan, migrate | completed output identical to an uninterrupted run | extra seconds | identical | partial: migrate twice (idempotent) and late-trigger gate tests exist |
 | **B-SEC** security | Auth, isolation, limits, injection, secrets | scripted checks | all pass | — | 100% | partial: **B-SEC-2** race harness (`web/scripts/bench-rate-limit-race.mjs`), simulated-viewer tests |
 | **B-APP** application | Latency, payload, memory | production build on frozen `web/data` | — | first/warm ms, KB, RSS | no route slower than +20% | **exists**: `research/bench/route_latency.py`, `web/scripts/bench-snapshot-parse.mjs` |
-| **B-BIZ** business outcomes | Funnel and profit per source | `/deals` export, weekly | booked deals, revenue, profit | founder minutes, acquisition cost | tracked KPI, not a gate | new; data [U] (`docs/22` §4.6) |
+| **B-BIZ** business outcomes | Funnel and profit per source; per-result economics (`docs/29`) | `/deals` export and result ledger, weekly | booked deals, verified results, revenue, profit, verification rate, unreported wins found, reversal rate | founder minutes, acquisition cost, days from introduction to cash | tracked KPI, not a gate | new; data [U] (`docs/22` §4.6) |
 | **B-MODEL** model evaluation | Which model, at what price, for which task | B-EVT, B-INT, B-MM, B-ER, a B-AI subset, B-DEV | per-suite quality | $ per 1k items, p50/p95 latency, failure rate | registry entry updated (`docs/24` §5) | new |
 
 ## 4. Current champions and baselines

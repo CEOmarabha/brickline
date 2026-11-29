@@ -1,6 +1,6 @@
 # 28 — Directive V2 roadmap: experiments, dependencies, open questions
 
-*v1, 2026-11-28. Ordered by dependency and evidence, not by calendar. Experiment ids (X…) are used across `docs/22`–`27`. Costs are described as the components touched and the maintenance they add.*
+*v1, 2026-11-28. Ordered by dependency and evidence, not by calendar. Experiment ids (X…) are used across `docs/22`–`29`. Costs are described as the components touched and the maintenance they add.*
 
 ## 1. Status at a glance
 
@@ -29,6 +29,10 @@
 | X21 | Cross-industry joins (openings→events, duplicates, sale→dumpster) | D | after X8 |
 | X22 | Opportunity router v0 | D | after X11, X15 |
 | X23 | Inference gateway and model benchmark | A | after X11 |
+| X24 | Per-booking agreements with 5 event vendors (RaaS, `docs/29`) | C | after Q13–Q15 |
+| X25 | Per-won-job fee in the porch referral test, verified by permits | C, D | after X8 |
+| X26 | Per-new-account fee for sign shops or cleaning on the H33 list | C | after Q13 |
+| X27 | Result ledger + monthly public-record verification job | C, D | after X15, X21 |
 
 ## 2. Experiments
 
@@ -109,6 +113,8 @@ Each block: existing implementation · problem · evidence · expected benefit �
 
 **X22 — Router v0.** `docs/27` §5. *Depends:* X11, X15. *Success:* every opportunity has a logged route; after ~30 decided deals, profit per founder hour by route.
 
+**X24–X27 — Results as a Service.** Defined in `docs/29` §8 with success criteria and dependencies. *Existing:* deal fee fields, won job values, reference codes, permit parties in the warehouse. *Evidence:* 97–100% of permits since 2024 name a non-owner contractor. *Cost:* agreement template (counsel), three additive tables, a monthly warehouse match. *Security:* S2 data, Postgres only. *Rollback:* flat planning or referral fees. *Unlocks:* pricing on results, leakage detection, case studies with verified wins.
+
 **X23 — Gateway and model benchmark.** `docs/24` §2. Direct API vs LiteLLM vs OmniRoute on B-INT and B-EVT; free pools only on S0. *Success:* a registry entry per model with measured quality, $ per 1k items, latency, terms check date.
 
 ## 3. Dependency graph
@@ -132,6 +138,11 @@ flowchart TD
   X15 --> X22
   X9[X9 store hygiene]
   Q3{Q3 live DB?} --> X17[X17 fail closed]
+  X15 --> X27[X27 result ledger]
+  X21 --> X27
+  X8 --> X25[X25 porch per-won-job]
+  Q13{Q13-Q15 fees, terms} --> X24[X24 vendor per-booking]
+  Q13 --> X26[X26 list per-account]
 ```
 
 ## 4. Recommended immediate work package
@@ -157,6 +168,10 @@ flowchart TD
 | Q10 | Exact URLs for "DSH Free Model", "Hallmark" and "Ponytail". | `docs/24` Hold rows. | — |
 | Q11 | Can Cursor usage (cost, tokens per agent run) be exported from the dashboard? | Development baselines are [U] without it. | — |
 | Q12 | Is the weekly refresh timer alive? The snapshot's data is through 2026-11-17. | Warehouse freshness. | — |
+| Q13 | First RaaS fee to offer: event vendors % of booking or flat; contractors % of job or flat per won job? | X24–X26 pricing. | — |
+| Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? | Cash timing (`docs/29` §5). | — |
+| Q15 | Who reviews the per-result agreement, and which legal entity signs with vendors? | Before the first signature. | — |
+| Q16 | Which 5 event vendors and 2–3 contractors to approach first? | X24, X25. | — |
 
 **Assumptions made in these documents:** event services brokerage stays the first vertical; the three regions stay the geography; customers contract and pay vendors directly; one founder operates the app today, with multi-tenant use later; costs and quotas of providers are unknown until verified with a date.
 
