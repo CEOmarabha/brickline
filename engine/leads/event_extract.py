@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import json
 import re
+import time
 import urllib.request
 from datetime import date
 from typing import Any
@@ -170,6 +171,53 @@ def openai_endpoint() -> tuple[str, str, str] | None:
     return None
 
 
+_LLM_STATS: dict[str, dict[str, float]] = {}
+
+
+def _record_llm(
+    endpoint: str,
+    model: str,
+    *,
+    ok: bool,
+    parsed: bool,
+    seconds: float,
+    input_tokens: int = 0,
+    output_tokens: int = 0,
+) -> None:
+    stats = _LLM_STATS.setdefault(
+        f"{endpoint} {model}",
+        {"requests": 0, "ok": 0, "parsed": 0, "input_tokens": 0, "output_tokens": 0, "seconds": 0.0},
+    )
+    stats["requests"] += 1
+    stats["ok"] += int(ok)
+    stats["parsed"] += int(parsed)
+    stats["input_tokens"] += input_tokens
+    stats["output_tokens"] += output_tokens
+    stats["seconds"] += seconds
+
+
+def llm_stats() -> dict[str, dict[str, float]]:
+    """Per endpoint+model: requests, HTTP successes, JSON parses, provider-reported tokens, seconds."""
+    return {
+        k: {f: round(v, 3) if isinstance(v, float) else v for f, v in s.items()}
+        for k, s in _LLM_STATS.items()
+    }
+
+
+def reset_llm_stats() -> None:
+    _LLM_STATS.clear()
+
+
+def _usage_int(usage: object, *names: str) -> int:
+    if not isinstance(usage, dict):
+        return 0
+    for name in names:
+        value = usage.get(name)
+        if isinstance(value, int):
+            return value
+    return 0
+
+
 def llm_extract(item: RawEvent) -> dict[str, Any] | None:
     """Strict JSON via Anthropic or an OpenAI-compatible endpoint. Never keeps invented contacts."""
     parsed = _anthropic_extract(item) or _openai_extract(item)
@@ -211,17 +259,30 @@ def _anthropic_extract(item: RawEvent) -> dict[str, Any] | None:
         },
         method="POST",
     )
+    started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=45) as resp:
             body = json.loads(resp.read().decode("utf-8", "replace"))
     except Exception:
+        _record_llm("anthropic", model, ok=False, parsed=False, seconds=time.monotonic() - started)
         return None
     chunks = [
         c.get("text", "")
         for c in body.get("content") or []
         if isinstance(c, dict) and c.get("type") == "text"
     ]
-    return _parse_llm_json("\n".join(chunks))
+    parsed = _parse_llm_json("\n".join(chunks))
+    usage = body.get("usage") if isinstance(body, dict) else None
+    _record_llm(
+        "anthropic",
+        model,
+        ok=True,
+        parsed=parsed is not None,
+        seconds=time.monotonic() - started,
+        input_tokens=_usage_int(usage, "input_tokens"),
+        output_tokens=_usage_int(usage, "output_tokens"),
+    )
+    return parsed
 
 
 def _openai_extract(item: RawEvent) -> dict[str, Any] | None:
@@ -248,13 +309,32 @@ def _openai_extract(item: RawEvent) -> dict[str, Any] | None:
         },
         method="POST",
     )
+    host = base.split("//", 1)[-1].split("/", 1)[0]
+    started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=45) as resp:
             body = json.loads(resp.read().decode("utf-8", "replace"))
     except Exception:
+        _record_llm(host, model, ok=False, parsed=False, seconds=time.monotonic() - started)
         return None
     if not isinstance(body, dict):
+        _record_llm(host, model, ok=True, parsed=False, seconds=time.monotonic() - started)
         return None
+    parsed = _openai_content(body)
+    usage = body.get("usage")
+    _record_llm(
+        host,
+        model,
+        ok=True,
+        parsed=parsed is not None,
+        seconds=time.monotonic() - started,
+        input_tokens=_usage_int(usage, "prompt_tokens", "input_tokens"),
+        output_tokens=_usage_int(usage, "completion_tokens", "output_tokens"),
+    )
+    return parsed
+
+
+def _openai_content(body: dict[str, Any]) -> dict[str, Any] | None:
     choices = body.get("choices") or []
     if not choices or not isinstance(choices[0], dict):
         return None

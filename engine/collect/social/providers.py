@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import json
+import time
 import urllib.request
 from typing import Any
 from urllib.parse import urlencode
 
-from engine.collect.http import FetchError, default_headers, get_json, get_text
+from engine.collect.http import FetchError, default_headers, get_json, get_text, record_request
 from engine.collect.social.browser import fetch_public_html
 from engine.collect.social.config import DEFAULT_APIFY_ACTORS, env
 
@@ -181,11 +182,15 @@ def _post_json(url: str, body: bytes, *, timeout: float, bearer: str | None = No
     if bearer:
         headers["Authorization"] = f"Bearer {bearer}"
     req = urllib.request.Request(url, data=body, headers=headers, method="POST")
+    started = time.monotonic()
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", "replace")
+            payload = resp.read()
     except Exception as exc:
+        record_request(url, ok=False, seconds=time.monotonic() - started)
         raise FetchError(f"POST failed for {url.split('?', 1)[0]}") from exc
+    record_request(url, ok=True, nbytes=len(payload), seconds=time.monotonic() - started)
+    raw = payload.decode("utf-8", "replace")
     try:
         return json.loads(raw)
     except json.JSONDecodeError as exc:
