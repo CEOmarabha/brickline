@@ -1,0 +1,13 @@
+---
+description: Use when touching personal data, owners, event hosts, customers, vendor prices, deals, exports, the assistant's tool results, datasets for labeling, or anything committed under web/data
+alwaysApply: false
+---
+
+# Brickline data handling
+
+- Data classes (`docs/24` §2.3): S0 public records and pages; S1 business contacts; S2 founder operations (deals, vendor prices, margins, quotes); S3 private persons (owners, hosts, customers); S4 secrets. S2–S4 never go to free or experimental model pools; S4 never goes to any model.
+- Never put private persons' phones or emails in git or shipped JSON (D-027). Names and mailing addresses from public records shipped only because the app was private; the repository is now public, so do not add more and prefer moving them out (`docs/28` X20).
+- Assistant tool results carry flags and links, not owner, buyer or seller names, mailing addresses or notes (D-028). Drafts keep placeholders.
+- Private individuals are never joined across sources into a profile (`docs/27` §3); Sherlock-style username search is for businesses and organizations only.
+- Deals, partners, quotes, prices and reviews live in Postgres (owner-scoped), never in git. Without `DATABASE_URL` a server loses them on restart.
+- Park District wedding and social rental titles often contain names: treat event titles as possibly personal.

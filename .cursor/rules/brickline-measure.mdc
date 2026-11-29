@@ -1,0 +1,14 @@
+---
+description: Use when optimizing speed, memory, AI cost or tokens, changing models or prompts, adding caching, or claiming any performance or quality improvement in Brickline
+alwaysApply: false
+---
+
+# Measuring changes in Brickline
+
+- Find the suite in `docs/23-bricklinebench.md`; if none fits, write the acceptance criterion before running anything.
+- Record the champion first on fixed inputs (dataset path + SHA-256, git SHA, versions, hardware). Change one thing; run the challenger on the same inputs.
+- Deterministic transforms must return identical rows (EXCEPT ALL both ways). Classifiers must stay within the suite's margin (macro-F1 −1 pt; intent levels 1–3 recall −3 pts).
+- Report cost and quality together; reject savings that lose useful intelligence.
+- Existing harnesses: `python -m research.bench.permit_parties`, `python -m research.bench.route_latency`, `cd web && npm run bench:assistant`, `node --expose-gc scripts/bench-snapshot-parse.mjs`, `BENCH_DATABASE_URL=<local> node scripts/bench-rate-limit-race.mjs`. Run metrics land in `data/metrics/`.
+- Write results to `research/findings/bench-<suite>-<date>.json` and cite them in the PR.
+- AI work follows the waterfall and data classes in `docs/24` §2: public data only for free or experimental pools; no pooled free-tier accounts, subscription reuse or client impersonation.

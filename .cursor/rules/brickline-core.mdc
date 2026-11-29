@@ -1,0 +1,15 @@
+---
+description: Brickline orientation, non-negotiables and the checks every change runs
+alwaysApply: true
+---
+
+# Brickline core
+
+- Start from `docs/HANDOFF.md` (its "Directive V2" section first), then the one workstream doc you need: `docs/22` baseline and security, `23` BricklineBench, `24` research registry and AI inference, `25` Event Radar, `26` vendor pricing, `27` cross-industry and router, `28` roadmap and open questions. Do not load them all.
+- Privacy: private persons' phones and emails never go in git or shipped files. The repository is public until the owner changes it, so add no person-level rows, labels, vendor prices or deal data to tracked files.
+- Collection: source-specific permission (D-032). Never bypass access controls, logins, captchas or a source's restrictions; do not expand the logged-in social collectors (frozen pending `docs/28` Q1). Collection never sends messages; outreach is human and one to one.
+- Optimization claims need a measured baseline and a BricklineBench result (D-033). Label numbers measured, estimated or unknown; never invent one.
+- Deterministic code for math, filtering and validation; AI for ambiguity. Money is integer cents.
+- Migrations are additive only (`web/migrations/NNN_*.sql`); never edit `web/cursor/identity.ts`.
+- Before committing: `python -m unittest discover -s tests -t .`, `ruff check` and `ruff format` on `engine research tests`; in `web/`: `npm run lint && npm test && env -u DATABASE_URL npm run build && npm run typecheck`.
+- Branch, commit each logical change, open a PR; CI must pass.
