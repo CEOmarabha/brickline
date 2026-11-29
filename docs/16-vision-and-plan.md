@@ -66,7 +66,7 @@ Brickline finds **who is about to buy, from public records, before it is obvious
 
 **Later (after ~10 paid outcomes):** opportunity router and vendor matching, address timeline demo, recurring-event alerts if a rental buyer appears, paid contact enrichment, a second city.
 
-**Never (or until the law and the business change):** bulk DMs or follows, fake-account farms, captcha-solving services, reselling rentals or contracting work in our own name, referral fees in healthcare, autodialed or AI calls, texts without consent. Authenticated social *collection* with the team's own sessions is in D-029 / `docs/21` (Omar accepted the account risk); since 2026-11-28 it is classed "restricted" under the source-specific policy (D-032) and awaits a founder decision before any expansion.
+**Never (or until the law and the business change):** bulk DMs or follows, fake-account farms, captcha-solving services, reselling rentals or contracting work in our own name, referral fees in healthcare, autodialed or AI calls, texts without consent. Authenticated social *collection* with the team's own sessions is in D-029 / `docs/21` (Omar accepted the account risk); since 2026-11-28 it is classed "restricted" under the source-specific policy (D-032); on 2026-11-29 Omar kept it with the risk accepted (local only, throttled, team accounts).
 
 ## 5. How to pitch (from computed numbers)
 

@@ -7,7 +7,7 @@
 | Id | Experiment | Workstream | Status |
 | --- | --- | --- | --- |
 | X0 | CI on every pull request | A | **done** (`c2ccaac`) |
-| X1 | Make the repository private; decide on history purge | A, security | **owner action** |
+| X1 | Make the repository private; decide on history purge | A, security | **owner action**: leave the fork network, then make private; `ima-rsn/brickline` needs its owner (`docs/22` §6 #1) |
 | X2 | Refuse the simulated viewer in production builds | A, security | **done** (`6775243`) |
 | X3 | Atomic assistant limit + per-request metering | A, security | **done** (`ec2f45a`) |
 | X4 | Valid-JSON tool results with omission metadata | A | **done** (`ec2f45a`) |
@@ -136,27 +136,27 @@ flowchart TD
 
 ## 4. Recommended immediate work package
 
-1. **Owner (minutes):** make `CEOmarabha/brickline` private; answer Q1–Q4.
+1. **Owner (minutes):** merge open PRs, then on `CEOmarabha/brickline` use **Leave fork network** and **Change visibility → Private**; ask the owner of `ima-rsn` to make `ima-rsn/brickline` private (Q2). Confirm whether the live app has a database (Q3) and send the deals export (Q4).
 2. **Next PR (engine):** X9 store hygiene + freshness alert, X10 Eventbrite JSON-LD, X11 rule fixes for the measured false positives. Small, deterministic, testable, and they fix what the founder sees every morning.
 3. **Following PR (warehouse):** X8 build metrics, then X7 keyset paging on permits with an equality check.
 4. **Then:** X18 auth/isolation tests, X17 once Q3 is answered, X15 step 1 (vendor and price tables + partner offering form).
 
 ## 5. Open questions (need a founder answer)
 
-| # | Question | Why it matters |
-| --- | --- | --- |
-| Q1 | Authenticated Facebook/Instagram/TikTok collection (D-029) conflicts with Meta's terms and with this directive's "do not bypass source restrictions". Pause it, keep it as a founder-run local tool, or replace it with a licensed provider or manual review? | D-032 records the policy; the code stays but should not expand until decided. |
-| Q2 | Make the repository private now? Purge the person-level files from git history (force push)? | `docs/22` §6 #1. |
-| Q3 | Does the published app have `DATABASE_URL` set (Postgres), or has it been running on in-memory PGlite? | X17; if PGlite, every save has been lost on restart. |
-| Q4 | Export `/export/deals` and lead statuses so business baselines exist (deals found, contacted, quoted, booked, fees, hours). | `docs/22` §4.6 is all unknown. |
-| Q5 | Thresholds: minimum deal value for multi-service coordination; value of a founder hour. | Router v0, package economics. |
-| Q6 | Fee models: keep `markup` disabled? Has counsel reviewed referral-fee disclosure? | `docs/26` §1. |
-| Q7 | Can the founder label ~300 items for B-INT? | X11 quality bar. |
-| Q8 | Monthly dollar caps for paid LLMs and data providers. | X13, X23, social-listening quotes. |
-| Q9 | Whose decisions do D-031–D-033 record on this fork (Omar), and is khaled's original repository still the upstream? | Decision log ownership. |
-| Q10 | Exact URLs for "DSH Free Model", "Hallmark" and "Ponytail". | `docs/24` Hold rows. |
-| Q11 | Can Cursor usage (cost, tokens per agent run) be exported from the dashboard? | Development baselines are [U] without it. |
-| Q12 | Is the weekly refresh timer alive? The snapshot's data is through 2026-11-17. | Warehouse freshness. |
+| # | Question | Why it matters | Answer (2026-11-29) |
+| --- | --- | --- | --- |
+| Q1 | Authenticated Facebook/Instagram/TikTok collection (D-029) conflicts with Meta's terms and with this directive's "do not bypass source restrictions". Pause it, keep it as a founder-run local tool, or replace it with a licensed provider or manual review? | D-032 records the policy. | **Keep, risk accepted** (Omar). Local only, throttled, team accounts, never in CI. |
+| Q2 | Make the repository private now? Purge the person-level files from git history (force push)? | `docs/22` §6 #1. | **Yes to private.** The agent cannot change visibility (no admin rights; GitHub access is read-only), and a fork cannot change visibility on its own. Owner steps are in `docs/22` §6 #1; `ima-rsn/brickline` is public too and needs its owner. History purge not decided. |
+| Q3 | Does the published app have `DATABASE_URL` set (Postgres), or has it been running on in-memory PGlite? | X17; if PGlite, every save has been lost on restart. | **Unknown.** `brickline-83d7` is a private app on khaled's Cursor account, so it cannot be opened from Omar's account or this agent, and the repo declares no database for it. Settings now shows "Where your changes are saved" after the next publish; or test once: change a setting, republish, see if it stays. |
+| Q4 | Export `/export/deals` and lead statuses so business baselines exist (deals found, contacted, quoted, booked, fees, hours). | `docs/22` §4.6 is all unknown. | **Agreed.** Needs the CSVs from whoever records deals: `/export/deals` and `/export/leads` on the app they use (the live app only opens for its owner). Keep the files out of git while the repo is public. |
+| Q5 | Thresholds: minimum deal value for multi-service coordination; value of a founder hour. | Router v0, package economics. | — |
+| Q6 | Fee models: keep `markup` disabled? Has counsel reviewed referral-fee disclosure? | `docs/26` §1. | — |
+| Q7 | Can the founder label ~300 items for B-INT? | X11 quality bar. | — |
+| Q8 | Monthly dollar caps for paid LLMs and data providers. | X13, X23, social-listening quotes. | — |
+| Q9 | Whose decisions do D-031–D-033 record on this fork (Omar), and is khaled's original repository still the upstream? | Decision log ownership. | — |
+| Q10 | Exact URLs for "DSH Free Model", "Hallmark" and "Ponytail". | `docs/24` Hold rows. | — |
+| Q11 | Can Cursor usage (cost, tokens per agent run) be exported from the dashboard? | Development baselines are [U] without it. | — |
+| Q12 | Is the weekly refresh timer alive? The snapshot's data is through 2026-11-17. | Warehouse freshness. | — |
 
 **Assumptions made in these documents:** event services brokerage stays the first vertical; the three regions stay the geography; customers contract and pay vendors directly; one founder operates the app today, with multi-tenant use later; costs and quotas of providers are unknown until verified with a date.
 
