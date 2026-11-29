@@ -9,23 +9,22 @@ from pathlib import Path
 
 try:
     import duckdb
-except ImportError:  # the warehouse dependency is optional for the scanner-only test run
+
+    from engine.warehouse import permit_parties_sql
+except ImportError:  # engine.warehouse needs duckdb, which the scanner-only setup does not install
     duckdb = None
-
-from engine.warehouse import permit_parties_sql
-
-ROLE_AND_KEY = permit_parties_sql("SRC").split("FROM (\n", 1)[0]
 
 
 def union_all_sql(source: str) -> str:
     """The pre-2026-11-28 build: one SELECT per contact slot, joined with UNION ALL."""
+    role_and_key = permit_parties_sql("SRC").split("FROM (\n", 1)[0]
     unions = " UNION ALL ".join(
         f"SELECT id AS permit_id, {i} AS slot, upper(trim(contact_{i}_type)) AS role_raw, "
         f"upper(trim(contact_{i}_name)) AS name_raw FROM {source} "
         f"WHERE contact_{i}_name IS NOT NULL AND trim(contact_{i}_name) <> ''"
         for i in range(1, 16)
     )
-    return f"{ROLE_AND_KEY}FROM ({unions})"
+    return f"{role_and_key}FROM ({unions})"
 
 
 @unittest.skipIf(duckdb is None, "duckdb not installed")
