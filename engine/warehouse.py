@@ -11,17 +11,30 @@ Raw pages are kept under data/raw/<dataset>/ so tables can be rebuilt without re
 from __future__ import annotations
 
 import argparse
+import re
 import shutil
 import sys
+import time
 from dataclasses import dataclass
-from datetime import date
+from datetime import date, datetime
+from pathlib import Path
 
 import duckdb
 
 from engine.classify.trades import PERMIT_TRADES, VIOLATION_TRADES, sql_flags
 from engine.collect import clerk, hmda, noaa, overture, ptax, swdi
+from engine.collect.http import request_stats, reset_request_stats
 from engine.collect.socrata import export_csv
 from engine.db import DATA, RAW, WAREHOUSE
+from engine.pipeline import (
+    FileHashes,
+    chicago_now,
+    digest,
+    file_stat,
+    load_manifest,
+    save_manifest,
+    write_metrics,
+)
 
 DB_PATH = WAREHOUSE
 
@@ -373,37 +386,91 @@ NON_SOCRATA_SOURCES = ("clerk", "noaa", "hmda", "swdi", "overture")
 SOURCE_NAMES = (*(ds.name for ds in DATASETS), *NON_SOCRATA_SOURCES)
 
 
-def sync(names: list[str] | None = None) -> None:
+def _dir_size(path: Path) -> dict:
+    files = [p for p in path.rglob("*") if p.is_file()] if path.exists() else []
+    return {"files": len(files), "bytes": sum(p.stat().st_size for p in files)}
+
+
+def _http_totals() -> dict:
+    hosts = request_stats().values()
+    return {
+        k: round(sum(h[k] for h in hosts), 3)
+        for k in ("requests", "ok", "retries", "failed", "bytes", "seconds")
+    }
+
+
+def _sync_dataset(ds: Dataset, pages: list[dict]) -> None:
+    if ds.split_on and ds.split_from:
+        for year in range(ds.split_from, date.today().year + 1):
+            col = ds.split_on
+            span = f"{col} >= '{year}-01-01T00:00:00' AND {col} < '{year + 1}-01-01T00:00:00'"
+            where = f"({ds.where}) AND {span}" if ds.where else span
+            export_csv(
+                ds.domain,
+                ds.dataset_id,
+                ds.select,
+                where,
+                RAW / ds.name,
+                prefix=f"page-{year}-",
+                page_log=pages,
+            )
+    else:
+        export_csv(ds.domain, ds.dataset_id, ds.select, ds.where, RAW / ds.name, page_log=pages)
+
+
+def sync(names: list[str] | None = None) -> Path:
+    """Download raw pages, then write data/metrics/warehouse-sync-<time>.json: per source seconds, HTTP requests
+    and bytes, files and bytes on disk, and per downloaded Socrata page its offset, rows, bytes and seconds."""
     unknown = sorted(set(names or []) - set(SOURCE_NAMES))
     if unknown:
         raise SystemExit(f"unknown source(s) {', '.join(unknown)}; choose from: {', '.join(SOURCE_NAMES)}")
-    for ds in DATASETS:
-        if names and ds.name not in names:
-            continue
-        print(f"sync {ds.name} ({ds.domain}/{ds.dataset_id})")
-        if ds.split_on and ds.split_from:
-            for year in range(ds.split_from, date.today().year + 1):
-                col = ds.split_on
-                span = f"{col} >= '{year}-01-01T00:00:00' AND {col} < '{year + 1}-01-01T00:00:00'"
-                where = f"({ds.where}) AND {span}" if ds.where else span
-                export_csv(ds.domain, ds.dataset_id, ds.select, where, RAW / ds.name, prefix=f"page-{year}-")
+    started = chicago_now()
+    t_start = time.monotonic()
+    reset_request_stats()
+    jobs: list[tuple[str, str, object]] = [
+        (ds.name, f"{ds.domain}/{ds.dataset_id}", ds) for ds in DATASETS if not names or ds.name in names
+    ]
+    others = {
+        "clerk": ("City Clerk zoning reclassification ordinances", clerk.sync),
+        "noaa": ("noaa storm events", noaa.sync),
+        "hmda": ("hmda home-improvement loans", hmda.sync),
+        "swdi": ("swdi hail detections", swdi.sync),
+        "overture": ("overture places (Chicago metro)", overture.sync),
+    }
+    jobs += [(name, label, fn) for name, (label, fn) in others.items() if not names or name in names]
+    sources: dict[str, dict] = {}
+    for name, label, job in jobs:
+        print(f"sync {name} ({label})" if isinstance(job, Dataset) else f"sync {label}")
+        before, http0, t0 = _dir_size(RAW / name), _http_totals(), time.monotonic()
+        pages: list[dict] = []
+        if isinstance(job, Dataset):
+            _sync_dataset(job, pages)
         else:
-            export_csv(ds.domain, ds.dataset_id, ds.select, ds.where, RAW / ds.name)
-    if not names or "clerk" in names:
-        print("sync City Clerk zoning reclassification ordinances")
-        clerk.sync(RAW / "clerk")
-    if not names or "noaa" in names:
-        print("sync noaa storm events")
-        noaa.sync(RAW / "noaa")
-    if not names or "hmda" in names:
-        print("sync hmda home-improvement loans")
-        hmda.sync(RAW / "hmda")
-    if not names or "swdi" in names:
-        print("sync swdi hail detections")
-        swdi.sync(RAW / "swdi")
-    if not names or "overture" in names:
-        print("sync overture places (Chicago metro)")
-        overture.sync(RAW / "overture")
+            job(RAW / name)
+        http1, after = _http_totals(), _dir_size(RAW / name)
+        sources[name] = {
+            "seconds": round(time.monotonic() - t0, 3),
+            "http": {k: round(http1[k] - http0[k], 3) for k in http1},
+            "files_before": before["files"],
+            "files": after["files"],
+            "bytes": after["bytes"],
+        }
+        if isinstance(job, Dataset):
+            sources[name]["pages_downloaded"] = pages
+    path = write_metrics(
+        "warehouse-sync",
+        {
+            "started_at": started.isoformat(timespec="seconds"),
+            "wall_seconds": round(time.monotonic() - t_start, 3),
+            "only": names or None,
+            "sources": sources,
+            "http_totals": _http_totals(),
+            "http_by_host": request_stats(),
+        },
+        now=started,
+    )
+    print(f"sync metrics {path}")
+    return path
 
 
 def _csv(name: str) -> str:
@@ -461,21 +528,32 @@ def missing_raw() -> list[str]:
     return sorted(name for name, pattern in wanted.items() if not list((RAW / name).glob(pattern)))
 
 
-def build() -> None:
-    missing = missing_raw()
-    if missing:
-        raise SystemExit(
-            f"raw data missing for: {', '.join(missing)}; run `uv run python -m engine.warehouse sync` first"
-        )
-    DATA.mkdir(exist_ok=True)
-    tmp = DB_PATH.with_suffix(".building")
-    if tmp.exists():
-        tmp.unlink()
-    con = duckdb.connect(str(tmp))
-    con.execute("SET preserve_insertion_order = false")
+@dataclass(frozen=True)
+class BuildStep:
+    """One warehouse table: the statements that create it from raw files under data/raw."""
 
-    print("build permits")
-    con.execute(f"""
+    table: str
+    sql: tuple[str, ...]
+
+    def inputs(self) -> list[str]:
+        """Raw file globs the statements read, taken from their read_csv/read_parquet/read_json calls."""
+        return sorted({m for sql in self.sql for m in READ_PATH_RE.findall(sql)})
+
+
+TABLE_REF_RE = re.compile(r"\b(?:FROM|JOIN)\s+(\w+)", re.IGNORECASE)
+READ_PATH_RE = re.compile(r"read_(?:csv|parquet|json)\('([^']+)'")
+
+
+def build_steps(zoning_json: Path | None = None) -> list[BuildStep]:
+    """Every warehouse table as one step, in build order. Building SQL text only; nothing runs here."""
+    steps: list[BuildStep] = []
+
+    def add(table: str, *sql: str) -> None:
+        steps.append(BuildStep(table, sql))
+
+    add(
+        "permits",
+        f"""
         CREATE TABLE permits AS
         WITH src AS (SELECT * FROM {_csv("permits")})
         SELECT
@@ -500,22 +578,26 @@ def build() -> None:
             try_cast(longitude AS DOUBLE) AS lon,
             upper(coalesce(work_description, '')) AS description,
             {
-        sql_flags(
-            "upper(coalesce(permit_type,'') || ' ' || coalesce(work_type,'') || ' ' || "
-            "coalesce(work_description,''))",
-            PERMIT_TRADES,
-        )
-    }
+            sql_flags(
+                "upper(coalesce(permit_type,'') || ' ' || coalesce(work_type,'') || ' ' || "
+                "coalesce(work_description,''))",
+                PERMIT_TRADES,
+            )
+        }
         FROM src
-    """)
-    con.execute("UPDATE permits SET pin10 = left(pin10, 10)")
+    """,
+        "UPDATE permits SET pin10 = left(pin10, 10)",
+    )
 
-    print("build permit_parties")
-    con.execute(f"CREATE TABLE permit_parties AS {permit_parties_sql(_csv('permits'))}")
-    con.execute("UPDATE permit_parties SET name_key = trim(regexp_replace(name_key, '\\s+', ' ', 'g'))")
+    add(
+        "permit_parties",
+        f"CREATE TABLE permit_parties AS {permit_parties_sql(_csv('permits'))}",
+        "UPDATE permit_parties SET name_key = trim(regexp_replace(name_key, '\\s+', ' ', 'g'))",
+    )
 
-    print("build violations")
-    con.execute(f"""
+    add(
+        "violations",
+        f"""
         CREATE TABLE violations AS
         SELECT
             id,
@@ -532,10 +614,12 @@ def build() -> None:
             try_cast(longitude AS DOUBLE) AS lon,
             {sql_flags("upper(coalesce(violation_description,''))", VIOLATION_TRADES)}
         FROM {_csv("violations")}
-    """)
+    """,
+    )
 
-    print("build sales")
-    con.execute(f"""
+    add(
+        "sales",
+        f"""
         CREATE TABLE sales AS
         SELECT
             lpad(pin, 14, '0') AS pin,
@@ -552,13 +636,14 @@ def build() -> None:
             (sale_filter_same_sale_within_365 = 'true' OR sale_filter_less_than_10k = 'true'
                 OR sale_filter_deed_type = 'true') AS filtered_out
         FROM {_csv("sales")}
-    """)
+    """,
+    )
 
-    print("build ptax_transfers")
-    con.execute(ptax.build_sql(f"{RAW / 'ptax_transfers'}/page-*.csv"))
+    add("ptax_transfers", ptax.build_sql(f"{RAW / 'ptax_transfers'}/page-*.csv"))
 
-    print("build food_licenses")
-    con.execute(f"""
+    add(
+        "food_licenses",
+        f"""
         CREATE TABLE food_licenses AS
         SELECT
             license_id, account_number, legal_name, doing_business_as_name AS dba,
@@ -567,12 +652,14 @@ def build() -> None:
             try_cast(date_issued AS TIMESTAMP)::DATE AS issue_date,
             try_cast(license_start_date AS TIMESTAMP)::DATE AS start_date
         FROM {_csv("food_licenses")}
-    """)
+    """,
+    )
 
-    print("build biz_license_history")
     # Address ranges keep their first number; home-based licenses carry a redacted address.
     lic_address_key = address_key_sql(r"regexp_replace(address, '^(\d+)-\d+', '\1')")
-    con.execute(f"""
+    add(
+        "biz_license_history",
+        f"""
         CREATE TABLE biz_license_history AS
         SELECT try_cast(id AS VARCHAR) AS row_id, license_id, account_number,
             try_cast(site_number AS INTEGER) AS site_number,
@@ -589,12 +676,14 @@ def build() -> None:
             try_cast(license_status_change_date AS TIMESTAMP)::DATE AS status_change_date,
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon
         FROM {_csv("biz_license_history")}
-    """)
+    """,
+    )
 
-    print("build food_inspections")
     # Address ranges ("5242-5244 W NORTH AVE") keep their first number so they parse like every other source.
     insp_address_key = address_key_sql(r"regexp_replace(address, '^(\d+)-\d+', '\1')")
-    con.execute(f"""
+    add(
+        "food_inspections",
+        f"""
         CREATE TABLE food_inspections AS
         WITH src AS (
             SELECT inspection_id, dba_name, license_, facility_type, risk, address,
@@ -615,10 +704,12 @@ def build() -> None:
         WHERE inspection_date IS NOT NULL
         QUALIFY row_number() OVER (
             PARTITION BY inspection_id ORDER BY inspection_date, results, dba, violations) = 1
-    """)
+    """,
+    )
 
-    print("build parcels")
-    con.execute(f"""
+    add(
+        "parcels",
+        f"""
         CREATE TABLE parcels AS
         SELECT pin10,
             arg_max(prop_address_full, pin) AS address,
@@ -637,20 +728,24 @@ def build() -> None:
         FROM {_csv("parcel_addresses")}
         WHERE pin10 IS NOT NULL
         GROUP BY pin10
-    """)
+    """,
+    )
 
-    print("build community_areas")
-    con.execute(f"""
+    add(
+        "community_areas",
+        f"""
         CREATE TABLE community_areas AS
         SELECT try_cast(area_numbe AS INTEGER) AS community_area,
             array_to_string(list_transform(string_split(lower(community), ' '),
                 lambda w: upper(w[1]) || w[2:]), ' ') AS name,
             the_geom AS geom_wkt
         FROM {_csv("community_areas")}
-    """)
+    """,
+    )
 
-    print("build sr311")
-    con.execute(f"""
+    add(
+        "sr311",
+        f"""
         CREATE TABLE sr311 AS
         SELECT sr_number, sr_type, status,
             try_cast(created_date AS TIMESTAMP)::DATE AS created_date,
@@ -660,10 +755,12 @@ def build() -> None:
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon,
             coalesce(duplicate, 'false') = 'true' AS duplicate
         FROM {_csv("sr311")}
-    """)
+    """,
+    )
 
-    print("build benchmarking")
-    con.execute(f"""
+    add(
+        "benchmarking",
+        f"""
         CREATE TABLE benchmarking AS
         SELECT try_cast(data_year AS INTEGER) AS data_year, id AS building_id, property_name,
             {address_key_sql("address")} AS address_key, address, community_area, primary_property_type,
@@ -674,10 +771,12 @@ def build() -> None:
             try_cast(chicago_energy_rating AS DOUBLE) AS energy_rating,
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon
         FROM {_csv("benchmarking")}
-    """)
+    """,
+    )
 
-    print("build res_chars")
-    con.execute(f"""
+    add(
+        "res_chars",
+        f"""
         CREATE TABLE res_chars AS
         SELECT left(lpad(pin, 14, '0'), 10) AS pin10,
             first(class ORDER BY pin, class NULLS LAST) AS class,
@@ -695,29 +794,35 @@ def build() -> None:
             first(char_apts ORDER BY pin, char_apts NULLS LAST) AS apts
         FROM {_csv("res_chars")}
         GROUP BY 1
-    """)
+    """,
+    )
 
-    print("build storms")
-    con.execute(f"""
+    add(
+        "storms",
+        f"""
         CREATE TABLE storms AS
         SELECT event_id, strptime(begin_date_time, '%d-%b-%y %H:%M:%S')::DATE AS event_date, event_type,
             try_cast(magnitude AS DOUBLE) AS magnitude, try_cast(lat AS DOUBLE) AS lat,
             try_cast(lon AS DOUBLE) AS lon, location, damage_property
         FROM read_csv('{RAW / "noaa"}/storms-*.csv', header=true, all_varchar=true, union_by_name=true)
-    """)
+    """,
+    )
 
-    print("build tracts")
-    con.execute(f"""
+    add(
+        "tracts",
+        f"""
         CREATE TABLE tracts AS
         SELECT 2010 AS vintage, geoid10 AS geoid, try_cast(commarea AS INTEGER) AS community_area,
             the_geom AS geom_wkt FROM {_csv("tracts_2010")}
         UNION ALL
         SELECT 2020, tract_fips || tract_ce, try_cast(commarea AS INTEGER), the_geom
         FROM {_csv("tracts_2020")}
-    """)
+    """,
+    )
 
-    print("build hmda_home_improvement")
-    con.execute(f"""
+    add(
+        "hmda_home_improvement",
+        f"""
         CREATE TABLE hmda_home_improvement AS
         SELECT try_cast(activity_year AS INTEGER) AS year, census_tract AS tract,
             try_cast(loan_amount AS DOUBLE) AS loan_amount, occupancy_type, total_units,
@@ -725,10 +830,12 @@ def build() -> None:
             lien_status, try_cast(income AS DOUBLE) AS income_k, derived_dwelling_category AS dwelling
         FROM read_csv('{RAW / "hmda"}/hmda-*.csv', header=true, all_varchar=true, union_by_name=true)
         WHERE census_tract IS NOT NULL AND census_tract <> 'NA'
-    """)
+    """,
+    )
 
-    print("build hail_cells")
-    con.execute(f"""
+    add(
+        "hail_cells",
+        f"""
         CREATE TABLE hail_cells AS
         SELECT strptime(ztime, '%Y-%m-%dT%H:%M:%SZ') AS ts,
             (strptime(ztime, '%Y-%m-%dT%H:%M:%SZ') - INTERVAL 6 HOUR)::DATE AS local_date,
@@ -737,11 +844,13 @@ def build() -> None:
             try_cast(maxsize AS DOUBLE) AS max_size_in,
             try_cast(lat AS DOUBLE) AS lat, try_cast(lon AS DOUBLE) AS lon
         FROM read_csv('{RAW / "swdi"}/nx3hail-*.csv', header=true, all_varchar=true, union_by_name=true)
-    """)
+    """,
+    )
 
-    print("build places")
     chi_lat0, chi_lat1, chi_lon0, chi_lon1 = overture.CHICAGO_BBOX
-    con.execute(f"""
+    add(
+        "places",
+        f"""
         CREATE TABLE places AS
         SELECT id, name, category, categories, phones, websites, emails, socials, address, locality, postcode,
             region, confidence, status, lat, lon,
@@ -750,10 +859,12 @@ def build() -> None:
                 AS in_chicago,
             release
         FROM read_parquet('{RAW / "overture"}/places-*.parquet')
-    """)
+    """,
+    )
 
-    print("build biz_licenses")
-    con.execute(f"""
+    add(
+        "biz_licenses",
+        f"""
         CREATE TABLE biz_licenses AS
         SELECT license_id, account_number, try_cast(site_number AS INTEGER) AS site_number,
             legal_name, doing_business_as_name AS dba, address, {address_key_sql("address")} AS address_key,
@@ -762,10 +873,12 @@ def build() -> None:
             try_cast(expiration_date AS TIMESTAMP)::DATE AS expiration_date,
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon
         FROM {_csv("biz_licenses")}
-    """)
+    """,
+    )
 
-    print("build adu_preapprovals")
-    con.execute(f"""
+    add(
+        "adu_preapprovals",
+        f"""
         CREATE TABLE adu_preapprovals AS
         SELECT id AS adu_id,
             try_cast(submission_date AS TIMESTAMP)::DATE AS submitted_date,
@@ -782,10 +895,12 @@ def build() -> None:
             try_cast(adu_applying_for AS INTEGER) AS adus_applied
         FROM {_csv("adu_preapprovals")}
         WHERE try_cast(submission_date AS TIMESTAMP) IS NOT NULL
-    """)
+    """,
+    )
 
-    print("build zoning_districts")
-    con.execute(f"""
+    add(
+        "zoning_districts",
+        f"""
         CREATE TABLE zoning_districts AS
         SELECT try_cast(zoning_id AS INTEGER) AS zoning_id, zone_class,
             try_cast(zone_type AS INTEGER) AS zone_type,
@@ -796,12 +911,13 @@ def build() -> None:
             try_cast(shape_area AS DOUBLE) AS area,
             try_cast(pd_num AS INTEGER) AS pd_num
         FROM {_csv("zoning_districts")}
-    """)
+    """,
+    )
 
-    zoning_json = clerk.write_flat(RAW / "clerk") if (RAW / "clerk" / "list").exists() else None
     if zoning_json:
-        print("build zoning_changes")
-        con.execute(f"""
+        add(
+            "zoning_changes",
+            f"""
             CREATE TABLE zoning_changes AS
             SELECT matter_id, record_no, file_year, title,
                 try_cast(intro_date AS DATE) AS intro_date,
@@ -822,12 +938,14 @@ def build() -> None:
                     planned_development: 'BOOLEAN', from_district: 'VARCHAR', to_district: 'VARCHAR',
                     addr_idx: 'INTEGER', addr_num: 'INTEGER', addr_num_to: 'INTEGER', addr_dir: 'VARCHAR',
                     addr_street: 'VARCHAR', addr_text: 'VARCHAR'}})
-        """)
+        """,
+        )
 
-    print("build park_events")
     # Names of private requestors are never downloaded; descriptions can still contain a person's name
     # (birthday parties, photo shoots), so only the normalized key is kept, and only for the real-event tiers.
-    con.execute(f"""
+    add(
+        "park_events",
+        f"""
         CREATE TABLE park_events AS
         WITH src AS (
             SELECT nullif(nullif(trim(organization), '--'), '') AS organization,
@@ -852,10 +970,12 @@ def build() -> None:
             listed_date
         FROM src
         WHERE start_date IS NOT NULL
-    """)
+    """,
+    )
 
-    print("build dumpster_permits")
-    con.execute(f"""
+    add(
+        "dumpster_permits",
+        f"""
         CREATE TABLE dumpster_permits AS
         SELECT uniquekey AS row_id, applicationnumber AS permit_no, applicationstatus AS status,
             currentmilestone AS milestone,
@@ -864,11 +984,11 @@ def build() -> None:
             try_cast(applicationprocesseddate AS TIMESTAMP)::DATE AS processed_date,
             try_cast(applicationissueddate AS TIMESTAMP)::DATE AS issue_date,
             {
-        address_key_sql(
-            "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
-            "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
-        )
-    } AS address_key,
+            address_key_sql(
+                "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
+                "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
+            )
+        } AS address_key,
             placement, try_cast(ward AS INTEGER) AS ward,
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon,
             try_cast(totalfees AS DOUBLE) AS fees,
@@ -878,11 +998,13 @@ def build() -> None:
             upper(coalesce(comments, '')) LIKE '%SWEEP%' AS purpose_sweep
         FROM {_csv("cdot_dumpsters")}
         WHERE try_cast(applicationstartdate AS TIMESTAMP) IS NOT NULL AND streetname IS NOT NULL
-    """)
+    """,
+    )
 
-    print("build street_events")
     # Until 2015-11 CDOT put the old permit number in the project name: digit-only names are no key.
-    con.execute(f"""
+    add(
+        "street_events",
+        f"""
         CREATE TABLE street_events AS
         SELECT uniquekey AS row_id, applicationnumber AS permit_no, worktype, applicationstatus AS status,
             currentmilestone AS milestone,
@@ -895,19 +1017,21 @@ def build() -> None:
                  THEN {hauler_name_sql("primarycontactlast")} END AS applicant_org,
             nullif(trim(primarycontactfirst), '') IS NOT NULL AS applicant_is_person,
             {
-        address_key_sql(
-            "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
-            "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
-        )
-    } AS address_key,
+            address_key_sql(
+                "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
+                "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
+            )
+        } AS address_key,
             streetclosure AS closure, try_cast(ward AS INTEGER) AS ward,
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon
         FROM {_csv("cdot_events")}
         WHERE try_cast(applicationstartdate AS TIMESTAMP) IS NOT NULL
-    """)
+    """,
+    )
 
-    print("build block_party_hosts")
-    con.execute(f"""
+    add(
+        "block_party_hosts",
+        f"""
         CREATE TABLE block_party_hosts AS
         SELECT applicationnumber AS permit_no, applicationstatus AS status,
             try_cast(applicationstartdate AS TIMESTAMP)::DATE AS start_date,
@@ -922,11 +1046,11 @@ def build() -> None:
             primarycontactcity AS host_city, primarycontactstate AS host_state,
             left(primarycontactzip, 5) AS host_zip,
             {
-        address_key_sql(
-            "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
-            "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
-        )
-    } AS block_key,
+            address_key_sql(
+                "coalesce(streetnumberfrom, '') || ' ' || coalesce(direction, '') || ' ' || "
+                "coalesce(streetname, '') || ' ' || coalesce(suffix, '')"
+            )
+        } AS block_key,
             trim(coalesce(streetnumberfrom, '') || '-' || coalesce(streetnumberto, '') || ' '
                 || coalesce(direction, '') || ' ' || coalesce(streetname, '') || ' ' || coalesce(suffix, ''))
                 AS block,
@@ -934,18 +1058,22 @@ def build() -> None:
             try_cast(latitude AS DOUBLE) AS lat, try_cast(longitude AS DOUBLE) AS lon
         FROM {_csv("block_party_hosts")}
         WHERE try_cast(applicationstartdate AS TIMESTAMP) IS NOT NULL
-    """)
+    """,
+    )
 
-    print("build ward_offices")
-    con.execute(f"""
+    add(
+        "ward_offices",
+        f"""
         CREATE TABLE ward_offices AS
         SELECT try_cast(ward AS INTEGER) AS ward, alderman, address, zipcode, ward_phone AS phone,
             lower(email) AS email, website
         FROM {_csv("ward_offices")}
-    """)
+    """,
+    )
 
-    print("build biz_owners")
-    con.execute(f"""
+    add(
+        "biz_owners",
+        f"""
         CREATE TABLE biz_owners AS
         SELECT account_number, doing_business_as_name AS dba,
             nullif(trim(owner_first_name), '') AS first_name,
@@ -953,10 +1081,12 @@ def build() -> None:
             nullif(trim(owner_last_name), '') AS last_name, nullif(trim(owner_name_suffix), '') AS suffix,
             nullif(trim(owner_name), '') AS entity_name, nullif(trim(owner_title), '') AS title
         FROM {_csv("biz_owners")}
-    """)
+    """,
+    )
 
-    print("build contact registries and scofflaws")
-    con.execute(f"""
+    add(
+        "foreclosed_rentals",
+        f"""
         CREATE TABLE foreclosed_rentals AS
         SELECT id AS registration_id, property_address, {address_key_sql("property_address")} AS address_key,
             try_cast(submission_date AS TIMESTAMP)::DATE AS submitted_date, owner_name,
@@ -965,8 +1095,11 @@ def build() -> None:
             nullif(trim(owner_notices_agent_phone), '') AS agent_phone,
             nullif(lower(trim(owner_notices_agent_email)), '') AS agent_email
         FROM {_csv("foreclosed_rentals")}
-    """)
-    con.execute(f"""
+    """,
+    )
+    add(
+        "contractor_registry",
+        f"""
         CREATE TABLE contractor_registry AS
         SELECT 'cdb_vendors' AS registry, vendor_id AS registry_id, vendor_name AS name, city, state,
             left(zip_code, 5) AS zip, nullif(trim(phone_number), '') AS phone, NULL AS email,
@@ -981,8 +1114,11 @@ def build() -> None:
             nullif(trim(phone), ''), nullif(lower(trim(email)), ''),
             try_cast(cert_expiration_date AS TIMESTAMP)::DATE, NULL
         FROM {_csv("idph_asbestos_contractors")}
-    """)
-    con.execute(f"""
+    """,
+    )
+    add(
+        "scofflaws",
+        f"""
         CREATE TABLE scofflaws AS
         WITH src AS (SELECT * FROM {_csv("scofflaws")})
         SELECT record_id, defendant_owner, case_no, building_listed, owner_listed, community_area,
@@ -995,57 +1131,169 @@ def build() -> None:
                 unnest([address, secondary_address, tertiary_address]) AS addr
             FROM src
         ) WHERE nullif(trim(addr), '') IS NOT NULL
-    """)
+    """,
+    )
 
-    for t in (
-        "foreclosed_rentals",
-        "contractor_registry",
-        "scofflaws",
-        "permits",
-        "permit_parties",
-        "violations",
-        "sales",
-        "ptax_transfers",
-        "food_licenses",
-        "biz_license_history",
-        "food_inspections",
-        "parcels",
-        "community_areas",
-        "sr311",
-        "benchmarking",
-        "res_chars",
-        "storms",
-        "tracts",
-        "hmda_home_improvement",
-        "hail_cells",
-        "places",
-        "biz_licenses",
-        "biz_owners",
-        "adu_preapprovals",
-        "zoning_districts",
-        "park_events",
-        "dumpster_permits",
-        "street_events",
-        "block_party_hosts",
-        "ward_offices",
-        *(["zoning_changes"] if zoning_json else []),
-    ):
-        n = con.execute(f"SELECT count(*) FROM {t}").fetchone()[0]
-        print(f"  {t}: {n:,} rows")
+    return steps
+
+
+def _step_inputs(step: BuildStep, hashes: FileHashes) -> tuple[list[list], int]:
+    return hashes.files(p for pattern in step.inputs() for p in Path().glob(pattern))
+
+
+def plan_build(steps: list[BuildStep], hashes: FileHashes) -> dict[str, dict]:
+    """Per step: fingerprint (SQL text, input file md5s, DuckDB version, and the fingerprint of any earlier
+    table its SQL reads), input file count and bytes."""
+    plan: dict[str, dict] = {}
+    for step in steps:
+        files, nbytes = _step_inputs(step, hashes)
+        reads = sorted({t for sql in step.sql for t in TABLE_REF_RE.findall(sql) if t in plan})
+        upstream = [plan[t]["fingerprint"] for t in reads]
+        plan[step.table] = {
+            "fingerprint": digest(step.table, list(step.sql), files, upstream, duckdb.__version__),
+            "input_files": len(files),
+            "input_bytes": nbytes,
+        }
+    return plan
+
+
+def build(*, force: bool = False) -> Path:
+    """Rebuild data/warehouse.duckdb, reusing each table whose step fingerprint matches the last build.
+
+    When every step matches and the warehouse on disk is the one the last build wrote, the file is left as is.
+    `force` rebuilds every table from the raw pages. Writes data/metrics/warehouse-build-<time>.json.
+    """
+    missing = missing_raw()
+    if missing:
+        raise SystemExit(
+            f"raw data missing for: {', '.join(missing)}; run `uv run python -m engine.warehouse sync` first"
+        )
+    started = chicago_now()
+    t0 = time.monotonic()
+    zoning_json = clerk.write_flat(RAW / "clerk") if (RAW / "clerk" / "list").exists() else None
+    prep = {"clerk_write_flat": round(time.monotonic() - t0, 3)}
+    return run_build(build_steps(zoning_json), force=force, started=started, prepare_seconds=prep)
+
+
+def run_build(
+    steps: list[BuildStep],
+    *,
+    force: bool = False,
+    started: datetime | None = None,
+    prepare_seconds: dict[str, float] | None = None,
+) -> Path:
+    """Plan `steps` against data/build-manifest.json, then skip, reuse or build them. Returns the metrics path."""
+    DATA.mkdir(exist_ok=True)
+    started = started or chicago_now()
+    t_start = time.monotonic()
+    manifest = load_manifest()
+    hashes = FileHashes(manifest.get("file_hashes"))
+    prep = dict(prepare_seconds or {})
+    t0 = time.monotonic()
+    plan = plan_build(steps, hashes)
+    prep["fingerprint"] = round(time.monotonic() - t0, 3)
+    fingerprint = digest({t: p["fingerprint"] for t, p in plan.items()})
+
+    previous = manifest.get("warehouse") or {}
+    on_disk = previous.get("file") is not None and previous.get("file") == file_stat(DB_PATH)
+    reusable = (
+        set()
+        if force or not on_disk
+        else {t for t, p in plan.items() if (previous.get("steps") or {}).get(t) == p["fingerprint"]}
+    )
+    results: dict[str, dict] = {}
+    if not force and on_disk and previous.get("fingerprint") == fingerprint:
+        print(f"warehouse unchanged: all {len(steps)} step inputs match the last build; {DB_PATH} left as is")
+        status = "unchanged"
+        rows = previous.get("rows") or {}
+        results = {
+            t: {"status": status, "seconds": 0.0, "rows": rows.get(t), **_sizes(p)} for t, p in plan.items()
+        }
+    else:
+        status = "forced" if force else ("partial" if reusable else "full")
+        results = _run_steps(steps, plan, reusable)
+        manifest["warehouse"] = {
+            "fingerprint": fingerprint,
+            "file": file_stat(DB_PATH),
+            "steps": {t: p["fingerprint"] for t, p in plan.items()},
+            "rows": {t: r["rows"] for t, r in results.items()},
+        }
+    manifest["file_hashes"] = hashes.to_manifest()
+    save_manifest(manifest)
+    wall = time.monotonic() - t_start
+    path = write_metrics(
+        "warehouse-build",
+        {
+            "started_at": started.isoformat(timespec="seconds"),
+            "wall_seconds": round(wall, 3),
+            "status": status,
+            "force": force,
+            "prepare_seconds": prep,
+            "fingerprints": hashes.stats(),
+            "steps": results,
+            "warehouse_bytes": (file_stat(DB_PATH) or {}).get("size"),
+            "counts": {s: sum(1 for r in results.values() if r["status"] == s) for s in STEP_STATUSES},
+        },
+        now=started,
+    )
+    print(f"build {status} in {wall:.1f} s; metrics {path}")
+    return path
+
+
+STEP_STATUSES = ("built", "reused", "unchanged")
+
+
+def _sizes(planned: dict) -> dict:
+    return {"input_files": planned["input_files"], "input_bytes": planned["input_bytes"]}
+
+
+def _run_steps(steps: list[BuildStep], plan: dict[str, dict], reusable: set[str]) -> dict[str, dict]:
+    tmp = DB_PATH.with_suffix(".building")
+    if tmp.exists():
+        tmp.unlink()
+    con = duckdb.connect(str(tmp))
+    con.execute("SET preserve_insertion_order = false")
+    if reusable:
+        con.execute(f"ATTACH '{DB_PATH}' AS previous (READ_ONLY)")
+    results = {}
+    for step in steps:
+        t0 = time.monotonic()
+        if step.table in reusable:
+            con.execute(f"CREATE TABLE {step.table} AS SELECT * FROM previous.{step.table}")
+            status = "reused"
+        else:
+            for sql in step.sql:
+                con.execute(sql)
+            status = "built"
+        rows = con.execute(f"SELECT count(*) FROM {step.table}").fetchone()[0]
+        seconds = time.monotonic() - t0
+        print(f"  {step.table}: {rows:,} rows, {status} in {seconds:.1f} s")
+        results[step.table] = {
+            "status": status,
+            "seconds": round(seconds, 3),
+            "rows": rows,
+            **_sizes(plan[step.table]),
+        }
+    if reusable:
+        con.execute("DETACH previous")
     con.close()
     shutil.move(tmp, DB_PATH)
     print(f"wrote {DB_PATH}")
+    return results
 
 
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("command", choices=["sync", "build"])
     ap.add_argument("--only", nargs="*", help="sources to sync (default: all)")
+    ap.add_argument(
+        "--force", action="store_true", help="build: rebuild every table even if its inputs match"
+    )
     args = ap.parse_args()
     if args.command == "sync":
         sync(args.only)
     else:
-        build()
+        build(force=args.force)
     return 0
 
 
