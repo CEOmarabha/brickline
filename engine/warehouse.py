@@ -439,14 +439,18 @@ def sync(names: list[str] | None = None) -> Path:
     }
     jobs += [(name, label, fn) for name, (label, fn) in others.items() if not names or name in names]
     sources: dict[str, dict] = {}
+    failure: Exception | None = None
     for name, label, job in jobs:
         print(f"sync {name} ({label})" if isinstance(job, Dataset) else f"sync {label}")
         before, http0, t0 = _dir_size(RAW / name), _http_totals(), time.monotonic()
         pages: list[dict] = []
-        if isinstance(job, Dataset):
-            _sync_dataset(job, pages)
-        else:
-            job(RAW / name)
+        try:
+            if isinstance(job, Dataset):
+                _sync_dataset(job, pages)
+            else:
+                job(RAW / name)
+        except Exception as exc:
+            failure = exc
         http1, after = _http_totals(), _dir_size(RAW / name)
         sources[name] = {
             "seconds": round(time.monotonic() - t0, 3),
@@ -457,12 +461,16 @@ def sync(names: list[str] | None = None) -> Path:
         }
         if isinstance(job, Dataset):
             sources[name]["pages_downloaded"] = pages
+        if failure is not None:
+            sources[name]["error"] = type(failure).__name__
+            break
     path = write_metrics(
         "warehouse-sync",
         {
             "started_at": started.isoformat(timespec="seconds"),
             "wall_seconds": round(time.monotonic() - t_start, 3),
             "only": names or None,
+            "failed_source": next((n for n, s in sources.items() if "error" in s), None),
             "sources": sources,
             "http_totals": _http_totals(),
             "http_by_host": request_stats(),
@@ -470,6 +478,8 @@ def sync(names: list[str] | None = None) -> Path:
         now=started,
     )
     print(f"sync metrics {path}")
+    if failure is not None:
+        raise failure
     return path
 
 

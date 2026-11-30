@@ -139,6 +139,20 @@ class WarehouseBuildTests(unittest.TestCase):
         self.assertEqual(tables, ["alpha", "gamma"])
         self.assertEqual(table_rows("alpha"), [("1", "ANNA"), ("2", MARKER.upper())])
 
+    def test_failed_sync_still_writes_metrics(self):
+        with (
+            mock.patch.object(warehouse.noaa, "sync", side_effect=RuntimeError("HTTP 503")),
+            mock.patch.object(warehouse.swdi, "sync") as later,
+            self.assertRaises(RuntimeError),
+        ):
+            warehouse.sync(["noaa", "swdi"])
+        later.assert_not_called()
+        (path,) = Path("data/metrics").glob("warehouse-sync-*.json")
+        m = json.loads(path.read_text())
+        self.assertEqual(m["failed_source"], "noaa")
+        self.assertEqual(m["sources"]["noaa"]["error"], "RuntimeError")
+        self.assertNotIn("swdi", m["sources"])
+
     def test_replaced_warehouse_file_is_not_trusted(self):
         self.build()
         warehouse.DB_PATH.unlink()
