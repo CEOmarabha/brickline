@@ -22,7 +22,13 @@ from typing import Any
 from urllib.parse import urlencode
 
 from engine.collect.http import FetchError, get_json, get_text, robots_allowed
-from engine.leads.event_models import RawEvent, chicago_today, iso_day, strip_personal_contacts
+from engine.leads.event_models import (
+    RawEvent,
+    chicago_day,
+    chicago_today,
+    iso_day,
+    strip_personal_contacts,
+)
 
 CHICAGO = "data.cityofchicago.org"
 PARK_DATASET = "pk66-w54g"
@@ -389,6 +395,8 @@ def parse_ics(body: str) -> list[dict[str, str | None]]:
                     "location": current.get("LOCATION"),
                     "description": current.get("DESCRIPTION"),
                     "url": current.get("URL"),
+                    "organizer": current.get("ORGANIZER_CN"),
+                    "status": (current.get("STATUS") or "").lower() or None,
                 }
             )
             current = {}
@@ -398,13 +406,23 @@ def parse_ics(body: str) -> list[dict[str, str | None]]:
             continue
         left, right = raw.split(":", 1)
         key = left.split(";", 1)[0].upper()
-        current[key] = right.replace("\\n", " ").replace("\\,", ",")
+        if key == "ORGANIZER":
+            # Keep only the display name; the value is a mailto: address.
+            cn = re.search(r";CN=(\"[^\"]*\"|[^;:]*)", left, re.I)
+            if cn:
+                current["ORGANIZER_CN"] = cn.group(1).strip('"')
+            key = None
+            continue
+        current[key] = right.replace("\\n", " ").replace("\\,", ",").replace("\\;", ";")
     return events
 
 
 def _ics_day(value: str | None) -> str | None:
     if not value:
         return None
+    day = chicago_day(value.strip())
+    if day:
+        return day
     digits = re.sub(r"[^0-9]", "", value)
     if len(digits) >= 8:
         return f"{digits[0:4]}-{digits[4:6]}-{digits[6:8]}"

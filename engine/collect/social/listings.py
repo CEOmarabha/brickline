@@ -20,6 +20,7 @@ from engine.collect.social.providers import (
     tavily_enabled,
     tavily_search,
 )
+from engine.collect.social.structured import jsonld_events, region_of, to_raw_event
 from engine.leads.event_models import RawEvent, strip_personal_contacts
 
 LUMA_PAGES = (
@@ -119,15 +120,37 @@ def collect_eventbrite() -> tuple[list[RawEvent], list[dict]]:
 def parse_eventbrite_page(
     body: str, *, source_url: str, region: str | None, city: str | None
 ) -> list[RawEvent]:
-    """Turn a city-page HTML/markdown blob into Eventbrite leads (no network)."""
+    """Turn a city-page HTML/markdown blob into Eventbrite leads (no network).
+
+    Cards described by the page's schema.org Event JSON-LD carry its name, dates, venue and address;
+    the rest keep a title built from the URL slug. Markdown bodies (Firecrawl, Jina) have no JSON-LD.
+    """
+    structured: dict[str, dict] = {}
+    for event in jsonld_events(body or "", base_url=source_url):
+        url = (event.get("url") or "").split("?")[0]
+        if EVENTBRITE_URL_RE.match(url):
+            structured.setdefault(_eventbrite_key(url), event)
     seen: set[str] = set()
     out: list[RawEvent] = []
-    for match in EVENTBRITE_URL_RE.finditer(body or ""):
-        url = match.group(0).split("?")[0].rstrip(").,;")
-        key = url.rstrip("/").lower()
+    links = [m.group(0).split("?")[0].rstrip(").,;") for m in EVENTBRITE_URL_RE.finditer(body or "")]
+    for url in links + [e["url"].split("?")[0] for e in structured.values()]:
+        key = _eventbrite_key(url)
         if key in seen:
             continue
         seen.add(key)
+        event = structured.get(key)
+        if event:
+            out.append(
+                to_raw_event(
+                    event,
+                    source="eventbrite",
+                    fallback_url=url,
+                    region=region_of(event, region),
+                    city=event.get("city") or city,
+                    extra={"page": source_url},
+                )
+            )
+            continue
         title = _title_from_eventbrite_url(url)
         out.append(
             RawEvent(
@@ -143,6 +166,11 @@ def parse_eventbrite_page(
     return out
 
 
+def _eventbrite_key(url: str) -> str:
+    match = EVENTBRITE_SLUG_RE.search(urlparse(url).path)
+    return match.group(2) if match else url.rstrip("/").lower()
+
+
 def _eventbrite_from_city_pages() -> list[RawEvent]:
     items: list[RawEvent] = []
     seen: set[str] = set()
@@ -151,7 +179,7 @@ def _eventbrite_from_city_pages() -> list[RawEvent]:
         if not body:
             continue
         for item in parse_eventbrite_page(body, source_url=url, region=region, city=city):
-            key = item.source_url.rstrip("/").lower()
+            key = _eventbrite_key(item.source_url)
             if key in seen:
                 continue
             seen.add(key)

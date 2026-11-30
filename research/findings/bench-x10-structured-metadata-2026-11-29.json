@@ -1,0 +1,69 @@
+{
+  "suite": "B-COL event scan, X10 structured event metadata",
+  "date": "2026-11-29",
+  "timezone": "America/Chicago",
+  "git_sha_baseline": "4fa6cc3",
+  "python": "3.12.3",
+  "hardware": "cloud VM, 4 vCPU, Linux 6.12 x86_64",
+  "command": "python -m engine.leads.event_scan --public-only --no-llm (web/data restored after each run)",
+  "labels": "every number below is measured unless the key says estimated or unknown",
+  "scan_runs": {
+    "order": "baseline, change, baseline, change (alternating, same network, ~1 minute apart)",
+    "baseline_wall_seconds": [13.791, 16.081],
+    "change_wall_seconds": [14.269, 15.758],
+    "baseline_requests": [24, 24],
+    "change_requests": [44, 44],
+    "baseline_bytes": [3813592, 3776757],
+    "change_bytes": [7412709, 7415853],
+    "public_calendars_seconds_overlapped": [2.621, 2.571],
+    "extract_score_dedup_seconds": {"baseline": [1.289, 1.356], "change": [2.026, 2.121]},
+    "raw_items": {"baseline": [294, 290], "change": [801, 796]},
+    "kept_items": {"baseline": [266, 264], "change": [587, 586]},
+    "outside_window_dropped": {"baseline": [3, 3], "change": [184, 184]},
+    "shipped_leads_file_bytes": {"baseline": 234581, "change": 860425},
+    "stored_total_vs_ship_cap": {"stored": 668, "shipped_cap": 600}
+  },
+  "eventbrite_saved_city_pages": {
+    "note": "the four configured city pages saved on 2026-11-29; counts only, no page text",
+    "inputs_sha256": {
+      "il--chicago_events.html": "f95e18ba7328a20c0324b8d5c702422521a12ed045087a18504d9e6ee0bdbd92",
+      "il--chicago_wedding.html": "50e8a777f86dbcb9b0ba2a338672c994a322f79e5de57849f27ae1cb9b07bcc4",
+      "wi--milwaukee_events.html": "fbc263b123d888b51e96131de999ece5b5cf2f457db856b425cc5ce8adedfbb9",
+      "in--gary_events.html": "2aa9ccf4c14ae0dc1c77441ba484da918d8935cdedfc66f8442153393b392172"
+    },
+    "baseline": {"items": 126, "dated": 0, "with_venue": 0, "with_organizer": 0},
+    "change": {"items": 122, "dated": 104, "with_venue": 94, "with_organizer": 0, "outside_window": 1},
+    "items_merged_by_event_id": 4,
+    "dated_share": 0.852,
+    "venue_share": 0.770,
+    "extra_requests": 0
+  },
+  "eventbrite_live": {
+    "baseline": {"items": 118, "dated": 0, "kept": 102},
+    "change": {"items": 111, "dated": 95, "kept": 93},
+    "dated_share": 0.856
+  },
+  "seed_calendars_live": {
+    "fetched_sources": 16,
+    "listed_not_fetched": 14,
+    "raw_events_all_dates": 517,
+    "shipped_in_window": 330,
+    "shipped_dated": 330,
+    "shipped_with_venue": 312,
+    "shipped_with_organizer": 133,
+    "shipped_organizer_withheld_as_possibly_personal": 69,
+    "seconds_standalone": 2.14
+  },
+  "nov_29_audit_missed_leads": {
+    "total_missed": 25,
+    "now_collected": ["#13", "#18", "#19", "#20", "#26"],
+    "not_on_the_seeded_page_today": ["#7"],
+    "listed_not_fetched": ["#2 region", "#10 region", "#3 robots", "#5 robots", "#14 terms", "#9 LinkedIn"]
+  },
+  "date_accuracy_on_50": "unknown (not measured; needs a hand-checked sample against each event page)",
+  "targets_docs_25_s7": {
+    "dated_and_venue_ge_90pct": "seed calendars meet it (100% dated, 94.5% venue); Eventbrite city pages do not (85.2% dated, 77.0% venue)",
+    "organizer_ge_25pct": "seed calendars 40.3%; Eventbrite 0% (its city-page JSON-LD has no organizer)",
+    "scan_time_le_plus_3s": "met: change minus baseline wall time is +0.48 s and -0.32 s in the two pairs"
+  }
+}

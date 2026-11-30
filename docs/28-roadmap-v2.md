@@ -16,7 +16,7 @@
 | X7 | Socrata keyset paging and incremental sync | A | next |
 | X8 | Warehouse sync/build metrics; skip unchanged steps | A | next |
 | X9 | Event-store hygiene + digest freshness alert | B | next (gate fix done in `5b5f46f`) |
-| X10 | Structured event metadata (JSON-LD, iCal) | B | next |
+| X10 | Structured event metadata (JSON-LD, iCal) | B | built (2026-11-29) |
 | X11 | Purchasing-intent rules fix + B-INT seed set | B | next |
 | X12 | Canonical event identity across sources | B | after X10, X11 |
 | X13 | Assistant prompt caching and dollar caps | A | after ~30 metered requests |
@@ -89,7 +89,7 @@ Each block: existing implementation · problem · evidence · expected benefit �
 - *Rollback:* revert the filter.
 - *Unlocks:* trustworthy digest, cancellation detection (X12).
 
-**X10 — Structured event metadata.** See `docs/25` §7. *Evidence:* 121 of 121 Eventbrite items undated while the page embeds JSON-LD `startDate`/`location`; 0 of 287 items name an organizer. *Cost:* a JSON-LD/iCal parser shared by all calendar sources; a seed list of ~25 calendars with robots checks. *Success:* ≥ 90% dated, ≥ 98% date accuracy on 50 checked, +≤ 3 s scan. *Rollback:* fall back to URL titles. *Unlocks:* organizer reachability, canonical identity, months-ahead discovery.
+**X10 — Structured event metadata.** See `docs/25` §7. *Evidence:* 121 of 121 Eventbrite items undated while the page embeds JSON-LD `startDate`/`location`; 0 of 287 items name an organizer. *Cost:* a JSON-LD/iCal parser shared by all calendar sources; a seed list of ~25 calendars with robots checks. *Success:* ≥ 90% dated, ≥ 98% date accuracy on 50 checked, +≤ 3 s scan. *Rollback:* fall back to URL titles. *Unlocks:* organizer reachability, canonical identity, months-ahead discovery. *Status 2026-11-29:* built; results in `docs/25` §7. Seed calendars meet the dated target; Eventbrite reaches 85.6% dated, below the target, and its terms are Restricted pending Omar.
 
 **X11 — Purchasing intent.** *Existing:* `INTENT_RE` and vendor hints. *Evidence:* 67 of 287 flagged, false positives in the sample ("Tree Lighting" → lighting; "Venue Rental" → venue). *Benefit:* a measured classifier and the 8-level taxonomy (`docs/25` §3). *Depends:* X1 before committing labels with names; founder labeling time (Q7). *Cost:* rule fixes; ~300 labeled items; B-INT harness. *Success:* precision of level 1–3 ≥ 0.8 on the test split; false-positive "needs" on permits ≈ 0. *Test:* B-INT, time-split held-out set. *Rollback:* keep the old flag beside the new level. *Unlocks:* X14, X22, intent scores in the digest.
 

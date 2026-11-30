@@ -20,9 +20,11 @@ import argparse
 import json
 import sys
 import time
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 from pathlib import Path
 
+from engine.collect.calendars import collect_seed_calendars
 from engine.collect.event_feeds import (
     MCCORMICK_PLACE_NOTE,
     MILWAUKEE_PERMITS_NOTE,
@@ -46,6 +48,9 @@ def collect_all(*, public_only: bool, timings: dict[str, float] | None = None) -
     notes: list[dict] = [MILWAUKEE_PERMITS_NOTE, MCCORMICK_PLACE_NOTE]
     items = []
     timings = {} if timings is None else timings
+    # Seed calendars are other hosts entirely, so they run beside the serial collectors.
+    pool = ThreadPoolExecutor(max_workers=1)
+    calendars_future = pool.submit(_timed, collect_seed_calendars)
     for fn, label in (
         (collect_park_district, "chicago_park_district"),
         (collect_dcase_special_events, "chicago_dcase"),
@@ -76,7 +81,25 @@ def collect_all(*, public_only: bool, timings: dict[str, float] | None = None) -
     except Exception as exc:
         notes.append({"source": "social", "status": "error", "detail": f"{type(exc).__name__}: {exc}"[:240]})
     timings["social_and_listings"] = round(time.monotonic() - started, 3)
+    try:
+        (calendar_items, calendar_notes), seconds = calendars_future.result()
+        timings["public_calendars_overlapped"] = seconds
+        items.extend(calendar_items)
+        notes.extend(calendar_notes)
+        notes.append({"source": "public_calendars", "status": "ok", "count": len(calendar_items)})
+    except Exception as exc:
+        notes.append(
+            {"source": "public_calendars", "status": "error", "detail": f"{type(exc).__name__}: {exc}"[:240]}
+        )
+    finally:
+        pool.shutdown(wait=True)
     return items, notes
+
+
+def _timed(fn):
+    started = time.monotonic()
+    result = fn()
+    return result, round(time.monotonic() - started, 3)
 
 
 def build_rows(raw_items, *, use_llm: bool, stats: dict[str, int] | None = None) -> list[dict]:
