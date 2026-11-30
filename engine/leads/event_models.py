@@ -116,6 +116,28 @@ def iso_day(value: date | datetime | str | None) -> str | None:
     return text[:10]
 
 
+def chicago_day(value: str | None) -> str | None:
+    """YYYY-MM-DD in America/Chicago for an ISO 8601 or iCal date-time; UTC and offset times are converted."""
+    text = (value or "").strip()
+    if not text:
+        return None
+    ical = re.fullmatch(r"(\d{8})(?:T(\d{6})(Z)?)?", text)
+    if ical:
+        day, clock, utc = ical.groups()
+        text = f"{day[:4]}-{day[4:6]}-{day[6:8]}"
+        if clock:
+            text += f"T{clock[:2]}:{clock[2:4]}:{clock[4:6]}" + ("+00:00" if utc else "")
+    if not re.match(r"\d{4}-\d{2}-\d{2}", text):
+        return None
+    try:
+        parsed = datetime.fromisoformat(text.replace("Z", "+00:00"))
+    except ValueError:
+        return text[:10]
+    if parsed.tzinfo is not None:
+        parsed = parsed.astimezone(ZoneInfo("America/Chicago"))
+    return parsed.date().isoformat()
+
+
 def strip_personal_contacts(text: str | None) -> str:
     """Drop phone numbers and emails so shipped files never carry private-person contact details."""
     if not text:

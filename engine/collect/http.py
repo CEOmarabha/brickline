@@ -71,14 +71,22 @@ def default_headers(extra: dict[str, str] | None = None) -> dict[str, str]:
     return headers
 
 
-@lru_cache(maxsize=64)
 def robots_allowed(url: str, user_agent: str = ROBOT_TOKEN) -> bool:
     """True when robots.txt allows this path, or when robots.txt is missing/unreadable.
 
     A 401/403 on robots.txt is treated as no crawl (same rule as engine.enrich.web).
+    robots.txt is fetched once per host and scheme for the life of the process.
     """
     parts = urllib.parse.urlsplit(url)
-    robots_url = f"{parts.scheme}://{parts.netloc}/robots.txt"
+    rules = _robots_rules(f"{parts.scheme}://{parts.netloc}/robots.txt")
+    if isinstance(rules, bool):
+        return rules
+    return rules.can_fetch(user_agent, url)
+
+
+@lru_cache(maxsize=256)
+def _robots_rules(robots_url: str) -> urllib.robotparser.RobotFileParser | bool:
+    """Parsed robots.txt, or True (missing/unreadable: allowed) or False (401/403: no crawl)."""
     parser = urllib.robotparser.RobotFileParser()
     started = time.monotonic()
     try:
@@ -98,7 +106,7 @@ def robots_allowed(url: str, user_agent: str = ROBOT_TOKEN) -> bool:
     except (OSError, http.client.HTTPException, UnicodeError):
         record_request(robots_url, ok=False, seconds=time.monotonic() - started)
         return True
-    return parser.can_fetch(user_agent, url)
+    return parser
 
 
 def get_bytes(
