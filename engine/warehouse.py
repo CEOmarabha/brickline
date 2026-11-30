@@ -1251,15 +1251,19 @@ def _run_steps(steps: list[BuildStep], plan: dict[str, dict], reusable: set[str]
     tmp = DB_PATH.with_suffix(".building")
     if tmp.exists():
         tmp.unlink()
+    # Reused tables keep the previous file's storage: copying them through a query (CREATE TABLE AS SELECT
+    # from an attached warehouse) made later reads fail with an internal dictionary-cache error in DuckDB 2.0.0.
+    if reusable:
+        shutil.copyfile(DB_PATH, tmp)
     con = duckdb.connect(str(tmp))
     con.execute("SET preserve_insertion_order = false")
-    if reusable:
-        con.execute(f"ATTACH '{DB_PATH}' AS previous (READ_ONLY)")
+    for (table,) in con.execute("SELECT table_name FROM duckdb_tables()").fetchall():
+        if table not in reusable:
+            con.execute(f"DROP TABLE {table}")
     results = {}
     for step in steps:
         t0 = time.monotonic()
         if step.table in reusable:
-            con.execute(f"CREATE TABLE {step.table} AS SELECT * FROM previous.{step.table}")
             status = "reused"
         else:
             for sql in step.sql:
@@ -1274,8 +1278,7 @@ def _run_steps(steps: list[BuildStep], plan: dict[str, dict], reusable: set[str]
             "rows": rows,
             **_sizes(plan[step.table]),
         }
-    if reusable:
-        con.execute("DETACH previous")
+    con.execute("CHECKPOINT")
     con.close()
     shutil.move(tmp, DB_PATH)
     print(f"wrote {DB_PATH}")

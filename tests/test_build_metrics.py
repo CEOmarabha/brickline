@@ -125,6 +125,20 @@ class WarehouseBuildTests(unittest.TestCase):
         self.assertEqual((m["steps"]["alpha"]["status"], m["steps"]["beta"]["status"]), ("reused", "built"))
         self.assertEqual(table_rows("beta"), [("1", "X"), ("2", "Y")])
 
+    def test_partial_build_drops_tables_of_removed_steps(self):
+        self.build()
+        m = self.build(
+            fixture_steps()[:1] + [warehouse.BuildStep("gamma", ("CREATE TABLE gamma AS SELECT 1 AS x",))]
+        )
+        self.assertEqual((m["steps"]["alpha"]["status"], m["steps"]["gamma"]["status"]), ("reused", "built"))
+        con = duckdb.connect(str(warehouse.DB_PATH), read_only=True)
+        try:
+            tables = sorted(r[0] for r in con.execute("SELECT table_name FROM duckdb_tables()").fetchall())
+        finally:
+            con.close()
+        self.assertEqual(tables, ["alpha", "gamma"])
+        self.assertEqual(table_rows("alpha"), [("1", "ANNA"), ("2", MARKER.upper())])
+
     def test_replaced_warehouse_file_is_not_trusted(self):
         self.build()
         warehouse.DB_PATH.unlink()
