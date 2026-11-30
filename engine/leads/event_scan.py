@@ -32,7 +32,9 @@ from engine.collect.calendars import collect_seed_calendars
 from engine.collect.event_feeds import (
     MCCORMICK_PLACE_NOTE,
     MILWAUKEE_PERMITS_NOTE,
+    PARK_FRESHNESS_SOURCE,
     WINDOW_DAYS,
+    check_park_district_freshness,
     collect_dcase_special_events,
     collect_park_district,
     collect_rss_calendars,
@@ -69,6 +71,18 @@ def collect_all(*, public_only: bool, timings: dict[str, float] | None = None) -
         except Exception as exc:
             notes.append({"source": label, "status": "error", "detail": f"{type(exc).__name__}: {exc}"[:240]})
         timings[label] = round(time.monotonic() - started, 3)
+    started = time.monotonic()
+    try:
+        notes.append(check_park_district_freshness())
+    except Exception as exc:
+        notes.append(
+            {
+                "source": PARK_FRESHNESS_SOURCE,
+                "status": "error",
+                "detail": f"{type(exc).__name__}: {exc}"[:240],
+            }
+        )
+    timings["park_district_freshness"] = round(time.monotonic() - started, 3)
     started = time.monotonic()
     try:
         social, social_notes = collect_social(authenticated=not public_only)
@@ -221,6 +235,7 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
                 "shipped": len(shipped),
                 "dropped": dropped,
             },
+            "source_freshness": [n for n in notes if n.get("source") == PARK_FRESHNESS_SOURCE],
             "http_totals": totals,
             "http_by_host": hosts,
             "llm": event_extract.llm_stats(),
