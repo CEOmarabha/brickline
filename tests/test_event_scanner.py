@@ -18,7 +18,7 @@ from engine.collect.social.listings import parse_eventbrite_page
 from engine.collect.social.providers import page_looks_blocked, tavily_enabled
 from engine.leads import event_extract, event_store
 from engine.leads.event_models import RawEvent, strip_personal_contacts
-from engine.leads.event_scan import build_rows, check_digest_age, collect_all, run
+from engine.leads.event_scan import build_rows, check_digest_age, collect_all, reclassify_previous, run
 
 
 class ParkSliceTests(unittest.TestCase):
@@ -240,6 +240,174 @@ class ExtractTests(unittest.TestCase):
         self.assertNotIn("phone", out)
         self.assertNotIn("email", out)
         self.assertEqual(out["vendor_needs"], ["dj"])
+
+
+class PurchasingIntentTests(unittest.TestCase):
+    def park(self, title: str, event_type: str) -> RawEvent:
+        return RawEvent(
+            source="chicago_park_district",
+            source_url="https://data.cityofchicago.org/d/pk66-w54g",
+            title=title,
+            start="2026-12-09",
+            venue="Example Park Fieldhouse",
+            city="Chicago",
+            region="chicagoland",
+            text=f"{event_type} · {title} · Example Park Fieldhouse",
+        )
+
+    def test_tree_lighting_is_not_a_lighting_need(self):
+        for title in ("Christmas Tree Lighting (Non-exclusive Use)", "Holiday Tree Lighting Celebration"):
+            got = event_extract.enrich(self.park(title, "Permit - Event 1 Cluster 1"), use_llm=False)
+            self.assertEqual(got["vendor_needs"], [], title)
+            self.assertFalse(got["intent"], title)
+            self.assertEqual(got["lead_type"], "event", title)
+        self.assertEqual(event_extract.vendor_needs_of("We rent uplighting and string lights"), ["lighting"])
+
+    def test_venue_rental_permit_is_not_a_venue_need(self):
+        got = event_extract.enrich(self.park("Holiday Party", "Venue Rental - Social"), use_llm=False)
+        self.assertNotIn("venue", got["vendor_needs"])
+        self.assertFalse(got["intent"])
+        self.assertEqual(got["lead_type"], "event")
+
+    def test_marketing_copy_is_not_a_request(self):
+        for text in (
+            "Looking for something to do this weekend? Join us downtown.",
+            "Need a light bite and a drink before the show?",
+            "Live DJ tonight, tickets on sale now",
+        ):
+            self.assertEqual(event_extract.classify(text)["lead_type"], "event", text)
+
+    def test_service_requests(self):
+        for text in (
+            "Need a DJ and a tent for a quinceanera June 14 in Cicero, 150 guests",
+            "Who do you recommend for wedding photography in Naperville?",
+            "Photo booth rental for our gala, need quotes",
+            "Busco DJ para fiesta en Pilsen",
+        ):
+            got = event_extract.classify(text)
+            self.assertEqual(got["lead_type"], "service_request", text)
+            self.assertTrue(got["intent"], text)
+            self.assertFalse(got["vendor_call"], text)
+            self.assertTrue(got["evidence_quote"], text)
+
+    def test_vendor_calls_are_booth_recruitment(self):
+        for text in (
+            "VENDORS WANTED!!! Winter vendor fair on Saturday, December 12th",
+            "Calling all vendors for this year's Christmas bazaar, December 6th",
+            "Holiday Vendor Market 2026 - Shop Local & Apply for a Booth",
+            "Booths $125-$150. Complete your vendor application on the checkout page.",
+            "We are now accepting vendors! This is our largest vendor market.",
+            "2026 Holiday Gift Fair - Call for Vendors",
+            "Outdoor spaces $20 for vendors, food trucks welcome",
+            "If you are a vendor interested in participating, contact the events office.",
+            "Interested in being a vendor? Submit the form below.",
+        ):
+            got = event_extract.classify(text)
+            self.assertEqual(got["lead_type"], "booth_recruitment", text)
+            self.assertTrue(got["vendor_call"], text)
+            self.assertFalse(got["intent"], text)
+
+    # Titles from the Nov 29 lead audit, each with a paraphrase of the recruiting line on its public page.
+    NOV_29_MARKETS = (
+        ("GCSC Holiday Help Fair", "Vendor Registration and Volunteer Registration are open."),
+        ("NIEC Holiday Craft Market", "Vendor Opportunities: we welcome a wide variety of makers."),
+        ("Markets for Makers DuPage Holiday Market", "Submit your vendor application for December 12-13."),
+        (
+            "Geneva Winter Wonderland Market",
+            "Booths $125-$150. Complete your vendor application at checkout.",
+        ),
+        ("Sullivan HS Holiday Bazaar", "Vendor tables are $40. Calling all vendors!"),
+        ("Christmas N' Da Hood Toy Giveaway", "Virtual vendors wanted: businesses can participate."),
+        ("Winter Vendor Fair", "VENDORS WANTED!!! Free for vendors."),
+        ("Deer District Holiday Market", "Deer District is inviting local vendors to take part."),
+        ("Holiday Shop & Sip", "Outdoor vendors wanted, spaces $20."),
+        ("Merry & Bright Holiday Market", "WE ARE NOW ACCEPTING VENDORS!"),
+        ("Guides Holiday Sip N Shop", "11 vendors wanted."),
+        ("Circle City Holiday Makers & Shopping Festival", "Vendor Opportunities: applications are welcome."),
+        ("Winter Fest 2026", "Calling All Vendors! Vendor Registration is now open."),
+        ("Holiday Faire at the Square", "Vendor Application - artisans, makers, vintage and food."),
+        ("Hometown Santa Market", "Market guidelines and vendor application timeline."),
+        ("Chicago Holiday Vendor Market", "Shop Local & Apply for a Booth"),
+        (
+            "Chicago Ultimate Small Business & Marketplace",
+            "Vendor spaces are limited, reserve your booth early.",
+        ),
+        (
+            "Christmas at the Civic Pop-up Market",
+            "If you are a vendor interested in participating, contact us.",
+        ),
+        ("Holiday Market & Cookie Sale", "VENDOR APPLICATION"),
+        ("Inclusive Bean Holiday Market", "Vendor Application"),
+        ("St. Benedict Christmas Bazaar", "Calling all vendors for this year's Christmas Bazaar."),
+        ("DANK Haus Weihnachtsmarkt", "Interested in being a vendor? Submit the vendor application."),
+        ("OLMC Christmas Market", "Be A Vendor: join us as a vendor at our Christmas Market."),
+        ("Milwaukee Winter Wonderland Craft & Vendor Market", "Vendor waitlist only."),
+        ("FBBG Holiday Gift Fair", "Call for Vendors"),
+    )
+
+    def test_nov_29_markets_are_booth_recruitment(self):
+        for title, line in self.NOV_29_MARKETS:
+            got = event_extract.classify(f"{title} {line}")
+            self.assertEqual(got["lead_type"], "booth_recruitment", title)
+            self.assertFalse(got["intent"], title)
+
+    def test_nov_29_market_titles_alone_are_events(self):
+        # A market name says nothing about whether booths are still open; the page has to say so.
+        for title, _ in self.NOV_29_MARKETS:
+            self.assertEqual(event_extract.classify(title)["lead_type"], "event", title)
+        full = "Valparaiso YMCA Holiday Market. We're thrilled to welcome a full lineup of amazing vendors."
+        self.assertEqual(event_extract.classify(full)["lead_type"], "event")
+
+    def test_vendor_call_wins_over_service_words(self):
+        got = event_extract.classify("Vendors wanted: crafters and caterers, need a few more food trucks")
+        self.assertEqual(got["lead_type"], "booth_recruitment")
+        self.assertFalse(got["intent"])
+
+    def test_full_vendor_lineup_is_not_recruiting(self):
+        text = "We're thrilled to welcome a full lineup of amazing vendors offering handcrafted gifts"
+        self.assertEqual(event_extract.classify(text)["lead_type"], "event")
+        self.assertEqual(event_extract.classify("Photo booth available all night")["lead_type"], "event")
+
+    def test_rule_extract_sets_lead_fields(self):
+        item = RawEvent(
+            source="eventbrite",
+            source_url="https://www.eventbrite.com/e/example",
+            title="Holiday Market - Vendors Wanted",
+            text="Holiday market in Wheaton IL. Vendor spaces are limited.",
+        )
+        got = event_extract.enrich(item, use_llm=False)
+        self.assertEqual(got["lead_type"], "booth_recruitment")
+        self.assertTrue(got["vendor_call"])
+        self.assertIn("Vendors Wanted", got["evidence_quote"])
+
+    def test_reclassify_stored_rows(self):
+        stale = {
+            "item_hash": "x",
+            "source": "chicago_park_district",
+            "title": "Christmas Tree Lighting (Non-exclusive Use)",
+            "text": "Permit - Event 1 Cluster 1 · Christmas Tree Lighting (Non-exclusive Use)",
+            "vendor_needs": ["lighting"],
+            "intent": True,
+            "extractor": "rules",
+            "first_seen": "2026-11-25T08:00:00-06:00",
+            "start": "2026-12-09",
+            "score": 64.0,
+        }
+        got = reclassify_previous({"x": stale}, date(2026, 11, 29))["x"]
+        self.assertEqual(got["vendor_needs"], [])
+        self.assertFalse(got["intent"])
+        self.assertEqual(got["lead_type"], "event")
+        self.assertLess(got["score"], stale["score"])
+        model = {**stale, "extractor": "llm", "vendor_needs": ["dj"], "evidence_quote": "model quote"}
+        kept = event_extract.reclassify(model)
+        self.assertEqual(kept["vendor_needs"], ["dj"])
+        self.assertEqual(kept["evidence_quote"], "model quote")
+
+    def test_counts_by_lead_type(self):
+        counts = event_store._counts(
+            [{"lead_type": "booth_recruitment"}, {"lead_type": "event"}, {"lead_type": "event"}, {}]
+        )
+        self.assertEqual(counts["byLeadType"], {"booth_recruitment": 1, "event": 2, "unclassified": 1})
 
 
 class StoreTests(unittest.TestCase):

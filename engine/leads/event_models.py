@@ -33,6 +33,11 @@ VENDOR_NEEDS = (
     "cake",
     "officiant",
 )
+# What the item asks of the market, kept apart from the vendor_needs mentioned in it:
+# service_request: a host asks for a service provider (who buys from Brickline's partner vendors);
+# booth_recruitment: a market or fair recruits booth sellers (the organizer sells booths, it does not buy);
+# event: a scheduled activity with no request in the text.
+LEAD_TYPES = ("service_request", "booth_recruitment", "event")
 
 # Personal phones/emails never go into shipped JSON (web/data). Postgres may keep them for the private app.
 PERSONAL_PHONE_RE = re.compile(
