@@ -1,6 +1,6 @@
 # 29 — Results as a Service (RaaS)
 
-*v1, 2026-11-29 (founder prompt: "results as a service"). Builds on D-021 (fee per won job as a pricing option), D-022 (brokered referrals with disclosed fees), D-031 (brokerage first) and `docs/26`–`28`. Labels: [M] measured, [S] from repo sources, [V] read from a public source on 2026-11-29 (links below), [H] hypothesis to test, [E] arithmetic on labeled inputs.*
+*v1, 2026-11-29 (founder prompt: "results as a service"); v1.1, 2026-11-29: Omar's event-brokerage pricing (10% + 10%, §3, §5, §9). Builds on D-021 (fee per won job as a pricing option), D-022 (brokered referrals with disclosed fees), D-031 (brokerage first) and `docs/26`–`28`. Labels: [M] measured, [S] from repo sources, [V] read from a public source on 2026-11-29 (links below), [H] hypothesis to test, [E] arithmetic on labeled inputs.*
 
 ## 1. The idea
 
@@ -35,10 +35,12 @@ So verification should match the client's normalized name against **every** part
 
 | Payer | Billable result | Proof, strongest first | Price basis to test [H] | Attribution window [H] | Status |
 | --- | --- | --- | --- | --- | --- |
-| Event vendor (DJ, rentals, tents, catering, photo) | a booking from a Brickline introduction, counted when the customer pays the vendor's deposit | vendor's booking confirmation + customer confirmation; the deal record | % of the booked amount, or a flat fee per booking by service | the event plus repeat bookings by the same customer for 12 months | ready: partners and deals exist |
-| Event host | a coordinated event that went ahead | accepted quote + event date passed | the disclosed planning fee, charged only on booking | — | exists (D-022) |
+| Event vendor (DJ, rentals, tents, catering, photo) | a booking from a Brickline introduction, counted when the customer pays the vendor's deposit | vendor's booking confirmation + customer confirmation; the deal record | **10% of each booking** from a Brickline introduction (decided 2026-11-29, Omar) | the event plus repeat bookings by the same customer for 12 months | decided; agreements not yet signed (X24, Q15) |
+| Event host (client) | a coordinated event booked with Brickline-introduced vendors | accepted quote + vendor deposits paid; the deal record | **10% coordination and service fee** on the vendor services booked, charged only on booking (decided 2026-11-29, Omar) | — | decided; replaces the open-ended planning fee of D-022 for brokered events |
 | Contractor (porch, masonry, roofing, plumbing, electrical) | a won job at an introduced address | **permit naming the contractor at that address after the introduction**; contractor report; customer confirmation | % of job value or a flat fee per won job; typical permitted jobs are $19,068 porch, $20,000 masonry, $23,000 roofing [M, snapshot] | 12 months (porch inspection request → permit takes a median 150 days [S, BT7]) | porch referral test exists (D-022) |
 | B2B list buyer (sign shop, cleaning, elevator or fire-alarm contractor) | a new account at a list address | permit or license record naming the buyer at the address; buyer report | flat fee per new account | 12–18 months (build-out → new business license, median 157 days [S, H33]) | pilot lists exist |
+
+**Both event fees are disclosed to the client.** The quote and the agreement state, in writing and before the client books, that the client pays Brickline a 10% coordination and service fee and that each introduced vendor pays Brickline 10% of its booking. Clients contract with and pay vendors directly; Brickline does not resell services or add a markup. Contractor and list-buyer prices stay open (Q13).
 
 **Not sold as RaaS:** results tied to real-estate transactions (sales, leasing, property-management placement). In Illinois a licensee may not pay a referral fee to an unlicensed person who is not a party to the deal, and referring leads for compensation is licensed activity (225 ILCS 454/10-15(e); 68 Ill. Adm. Code 1450.780) [V]. Healthcare referral fees stay excluded (`docs/16`).
 
@@ -54,8 +56,30 @@ So verification should match the client's normalized name against **every** part
 - **Price ceiling:** what the result is worth to the payer. With the snapshot's 30% margin assumption [S], a $19,068 porch job leaves about $5,720 gross margin [E]; a 5% fee ($953) would take about 17% of it [E]. Whether contractors accept that is a test (X25), not a fact.
 - **Market anchor:** about $233 per paying customer through Google Local Services Ads in the February 2026 sample [V], mostly smaller service calls; Brickline's results are larger, rarer jobs, so per-result fees can sit above that only if conversion holds.
 - **Price floor:** Brickline's cost per result = (founder minutes per worked lead × value of a founder hour + data and AI cost per lead) ÷ share of worked leads that become results. Every term is [U] until deals and outcomes are recorded (`docs/28` Q4, Q5).
-- **Cash timing:** jobs pay months after the introduction (median 150 days for porch). Test a hybrid next to pure success fees: a small fee per accepted introduction plus the success fee, the way Fin pairs a base plan with per-outcome pricing.
+- **Cash timing:** jobs pay months after the introduction (median 150 days for porch). For event brokerage Omar chose no per-introduction fee (Q14): Brickline is paid only when a booking happens, so cash arrives with the vendor deposits or later. A hybrid stays a possible test for contractors only.
 - **Where to start:** only where verification is strong and the result is quick: event bookings with deposits, and permitted trades.
+
+### 5.1 Event brokerage fees: 10% + 10% (decided 2026-11-29)
+
+The rates are Omar's decision; the $5,000 event is an illustration, not a measured deal [E]. Money is integer cents, each fee rounded half up per vendor booking.
+
+| Line | Who pays whom | Amount |
+| --- | --- | --- |
+| Vendor services (for example DJ $1,500, tent $2,500, catering $1,000) | client → vendors, directly | $5,000.00 |
+| Coordination and service fee, 10% of $5,000 | client → Brickline | $500.00 |
+| **Client pays in total** | | **$5,500.00** |
+| Vendor fees, 10% of each booking ($150 + $250 + $100) | vendors → Brickline | $500.00 |
+| Vendors keep | | $4,500.00 |
+| **Brickline earns** | | **$1,000.00** (20% of the vendor services) |
+
+The client sees both fee lines on the quote (`docs/26` §5, §7). The vendor fee does not change the client's total. A booking that cancels before the deposit is not billable, and a refunded deposit credits the vendor fee (§4).
+
+Details still to confirm with Omar before X15 quotes and X24 agreements use them:
+
+- **Fee basis:** whether "booking" means the vendor's total before sales tax, and whether delivery, setup, labor and gratuity count. Until confirmed, quotes show the basis on the fee line.
+- **Client fee timing and refunds:** due when the first vendor deposit is paid, at the event, or split; refundable if the event cancels.
+- **Scope:** whether the client fee applies when Brickline only introduces a single vendor and does not coordinate the event.
+- **Counsel (Q15):** taking a fee from both sides, the disclosure wording, and whether sales tax applies to the coordination fee.
 
 ## 6. What the product needs (additive, after the `docs/26` tables)
 
@@ -70,7 +94,7 @@ Plus a monthly verification job in the warehouse: permits issued after each intr
 ## 7. Rules
 
 - Bill only for defined, verified results; never for an introduction the payer did not accept.
-- Customers contract with and pay vendors directly; Brickline's fee is disclosed to the customer (D-022); no reselling services in Brickline's name, no markup (`docs/26` §1).
+- Customers contract with and pay vendors directly; both Brickline fees (the client's 10% coordination fee and the vendors' 10% per booking) are disclosed to the customer in writing before booking (D-022, D-034); no reselling services in Brickline's name, no markup (`docs/26` §1).
 - No per-result fees on real-estate transactions without a license; none in healthcare.
 - Outreach rules are unchanged: human, one to one, opt-outs honored.
 - Agreements, results and invoices are S2 data: Postgres only, never git, never free model pools (`docs/24` §2.3).
@@ -80,7 +104,7 @@ Plus a monthly verification job in the warehouse: permits issued after each intr
 
 | Id | Test | Success | Depends |
 | --- | --- | --- | --- |
-| X24 | Per-booking agreements with 5 event vendors (DJ, rentals, catering) | ≥ 3 sign; ≥ 5 verified bookings; 0 disputed invoices; days to cash measured | partner list; counsel template (Q15) |
+| X24 | Per-booking agreements at 10% with 5 event vendors (DJ, rentals, catering) | ≥ 3 sign; ≥ 5 verified bookings; 0 disputed invoices; days to cash measured | partner list; counsel template (Q15) |
 | X25 | Per-won-job fee in the porch referral test, verified by permits | ≥ 80% of won jobs found in permits within 12 months; unreported wins detected and settled | X8 build metrics, warehouse access |
 | X26 | Per-new-account fee for sign shops or cleaning companies on the H33 list | ≥ 1 buyer signs; verified accounts within 6 months | pilot list, Q13 |
 | X27 | Result ledger + monthly verification job | candidate results generated with < 10% false matches on a checked sample | X15 tables, X21 joins |
@@ -91,8 +115,8 @@ Rollback for all: the agreements fall back to today's flat planning or referral 
 
 | # | Question |
 | --- | --- |
-| Q13 | Which fee to offer first: event vendors % of booking (for example 8–12%) or flat per booking; contractors % of job or flat per won job? |
-| Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? |
+| Q13 | Which fee to offer first: event vendors % of booking (for example 8–12%) or flat per booking; contractors % of job or flat per won job? **Answered for events (Omar, 2026-11-29):** vendors pay 10% of each booking from a Brickline introduction, and clients pay a 10% coordination and service fee; both disclosed (§5.1). Contractors and list buyers still open. |
+| Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? **Answered for events (Omar, 2026-11-29):** no per-introduction fee; Brickline is paid only when a booking happens. When the client fee falls due is still open (§5.1). |
 | Q15 | Who reviews the agreement template, and which legal entity signs with vendors? |
 | Q16 | Which 5 event vendors and 2–3 contractors to approach first? |
 

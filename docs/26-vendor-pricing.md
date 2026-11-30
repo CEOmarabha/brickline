@@ -1,6 +1,6 @@
 # 26 — Vendor intelligence, customer intake and three-package pricing
 
-*v1, 2026-11-28 (Directive V2 §12–§15, workstream C). A specification, not yet built. Everything here is additive to the existing deal pipeline (`web/migrations/006_deals.sql`, `web/src/lib/deals.ts`, `deal-actions.ts`) and keeps its owner scoping, statuses and history. Quantities and timings marked [H] are starting defaults to confirm with vendors, not facts.*
+*v1, 2026-11-28 (Directive V2 §12–§15, workstream C); 2026-11-29: 10% + 10% event fees (D-034). A specification, not yet built. Everything here is additive to the existing deal pipeline (`web/migrations/006_deals.sql`, `web/src/lib/deals.ts`, `deal-actions.ts`) and keeps its owner scoping, statuses and history. Quantities and timings marked [H] are starting defaults to confirm with vendors, not facts.*
 
 ## 1. What exists
 
@@ -10,7 +10,7 @@
 | `deal` | source, buyer, channel, event date, guests/size, location, free-text `needs`, `budget_usd`, status ladder, `partner_ids[]`, `quote_usd`, `fee_usd`, `fee_model` (planning / referral / markup / none), `fee_collected`, follow-up | requirements are free text; one quote number with no lines, versions or price sources; no founder time |
 | `deal_event` | status history | — |
 
-D-022 and `docs/16` set the commercial frame: the customer contracts and pays vendors directly; the founder earns a disclosed planning fee or an agreed referral fee; no reselling rentals or contracting in Brickline's own name. The existing `fee_model = 'markup'` conflicts with that rule; the pricing engine should not offer it unless counsel approves (Q6 in `docs/28`).
+D-022 and `docs/16` set the commercial frame: the customer contracts and pays vendors directly; no reselling rentals or contracting in Brickline's own name. D-034 sets the event fees (Omar, 2026-11-29): the client pays Brickline a **10% coordination and service fee** on the vendor services booked, and each introduced vendor pays Brickline **10% of its booking**. Both fees are disclosed to the client (`docs/29` §5.1). The existing `fee_model = 'markup'` conflicts with that rule; the pricing engine does not offer it (Q6 in `docs/28`). The deal's single `fee_usd` cannot hold both fees; the client fee and each vendor's fee are recorded separately (on the quote and in `result_event`, `docs/29` §6).
 
 ## 2. Data model (additive tables, owner-scoped, Postgres only)
 
@@ -23,10 +23,10 @@ All rows carry `owner_id` like `deal` and `partner`. This is class S2 data (`doc
 | `vendor_offering` | `partner_id`, `category_key`, name, unit (each / per guest / per hour / per day / flat), capacity per event, minimum quantity, inventory on hand, what is included, lead time in days, active |
 | `price_point` | `offering_id`, **`price_type`**: advertised · direct · negotiated · estimated · historical_actual · event_quote; unit price, minimum charge, delivery, setup, breakdown, labor rate and hours rule, tax rate, deposit %, cancellation policy text, `valid_from`, `valid_until`, **`verified_at`, `verified_by`, `source_ref`** (URL, document, call note), confidence |
 | `vendor_availability` | offering or partner, date, status (available · tentative · booked · unknown), `checked_at`, source |
-| `vendor_agreement` | `partner_id`, type (referral · coordination · per-result · none), fee basis (% · flat · per appointment · per introduction + success), value, billable result and attribution window for per-result terms (`docs/29`), signed date, document reference (structured replacement for `fee_terms`, which stays) |
+| `vendor_agreement` | `partner_id`, type (referral · coordination · per-result · none), fee basis (% · flat · per appointment · per introduction + success), value, billable result and attribution window for per-result terms (`docs/29`), signed date, document reference (structured replacement for `fee_terms`, which stays). Default for event vendors: type per-result, fee basis %, value 10% per booking, billable result "booking from a Brickline introduction with the customer's deposit paid", window the event plus repeat bookings for 12 months |
 | `fulfillment` | `deal_id`, `partner_id`, service, outcome (done · late · issue · no-show), customer and founder rating, response minutes |
 | `customer_requirement` | `deal_id`, `version`, event type, date, start/end time, address/ZIP, guests, budget and whether it is a hard cap, services `[{category, essential|optional, quantity override, preferences}]`, flexibility, captured_at |
-| `quote` | `deal_id`, `version`, tier (essential · signature · premium), status (draft · sent · accepted · expired · superseded), `valid_until`, **`pricing_snapshot`** (every price row used, frozen), lines, subtotal, fees, tax, total, deposit, per-line confirmed/estimated, customer text, founder notes, founder fee, founder minutes |
+| `quote` | `deal_id`, `version`, tier (essential · signature · premium), status (draft · sent · accepted · expired · superseded), `valid_until`, **`pricing_snapshot`** (every price row used, frozen), lines, vendor subtotal, **coordination fee line** (10% of the vendor subtotal, paid by the client to Brickline), vendor fees (10% of each vendor booking, paid by the vendor, shown to the customer), tax, total, deposit, per-line confirmed/estimated, customer text, founder notes, founder minutes |
 
 A sent quote is immutable: any change creates a new version, so a vendor's new price never silently changes an offer a customer already has.
 
@@ -54,7 +54,7 @@ Free-text notes may go through a model to suggest structured fields (S2: approve
 
 **Quantities** from configurable rules, each with its basis [H]: chairs = guests (+5% spare); 60-inch round tables = ⌈guests / 8⌉; linens = tables; tent area for seated dinner ≈ 10–12 sq ft per guest plus dance floor and buffet; portable toilets ≈ 1 per 50–100 guests per 4 hours; security ≈ 1 per 100 guests where required; DJ hours = event duration. A vendor's own sizing overrides the rule.
 
-**Line price** = max(minimum charge, quantity × unit price) + delivery + setup + breakdown + labor; tax per vendor; integer-cent arithmetic, round half up per line. **Package total** = vendor lines + founder planning fee (if that model) ; a referral fee is paid by the vendor, so it changes founder economics but not the customer's total. **Deposit** = vendor deposits + fee deposit.
+**Line price** = max(minimum charge, quantity × unit price) + delivery + setup + breakdown + labor; tax per vendor; integer-cent arithmetic, round half up per line. **Coordination fee** = 10% of the vendor subtotal, integer cents, round half up. **Package total** = vendor lines + coordination fee. Each vendor's 10% booking fee is paid by the vendor, so it changes Brickline's economics but not the customer's total; the quote still states it. **Brickline revenue** per package = coordination fee + Σ vendor fees (each 10% of that vendor's lines, rounded per vendor). On $5,000 of vendor lines: customer total $5,500, Brickline $1,000 (`docs/29` §5.1). **Deposit** = vendor deposits + coordination-fee deposit (amount and timing to confirm with Omar, `docs/29` §5.1). B-PRICE fixtures cover the 10% rounding to the cent.
 
 **Eligibility filters:** category match, service area covers the ZIP, capacity ≥ quantity, minimum order met, not booked on the date, lead time respected, insurance when required.
 
@@ -82,7 +82,7 @@ B-PKG checks the solver against exhaustive search on small instances; B-PRICE pr
 
 | Founder sees | Customer sees |
 | --- | --- |
-| every vendor option, acquisition cost, negotiated vs advertised price, price confidence and age, margin and fee, coordination minutes, reliability, delivery dependencies, pending confirmations, backups, risk notes | package price, included services and quantities, quality differences that matter, optional upgrades, exclusions, **estimated vs confirmed** per line, payment and deposit schedule, cancellation terms, that vendors contract and bill directly, the planning fee or that vendors pay a referral fee |
+| every vendor option, acquisition cost, negotiated vs advertised price, price confidence and age, margin and fee, coordination minutes, reliability, delivery dependencies, pending confirmations, backups, risk notes | package price, included services and quantities, quality differences that matter, optional upgrades, exclusions, **estimated vs confirmed** per line, payment and deposit schedule, cancellation terms, that vendors contract and bill directly, the 10% coordination and service fee as its own line, and that each vendor pays Brickline 10% of its booking |
 
 The customer estimate hides internal comparisons, not obligations: every fee, deposit, uncertainty and cancellation condition is shown.
 
