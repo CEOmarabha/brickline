@@ -29,7 +29,7 @@
 | X21 | Cross-industry joins (openings→events, duplicates, sale→dumpster) | D | after X8 |
 | X22 | Opportunity router v0 | D | after X11, X15 |
 | X23 | Inference gateway and model benchmark | A | after X11 |
-| X24 | Per-booking agreements with 5 event vendors (RaaS, `docs/29`) | C | after Q13–Q15 |
+| X24 | Per-booking agreements at 10% with 5 event vendors (RaaS, `docs/29`) | C | after Q15, Q16 (fees decided: Q13/Q14) |
 | X25 | Per-won-job fee in the porch referral test, verified by permits | C, D | after X8 |
 | X26 | Per-new-account fee for sign shops or cleaning on the H33 list | C | after Q13 |
 | X27 | Result ledger + monthly public-record verification job | C, D | after X15, X21 |
@@ -141,8 +141,8 @@ flowchart TD
   X15 --> X27[X27 result ledger]
   X21 --> X27
   X8 --> X25[X25 porch per-won-job]
-  Q13{Q13-Q15 fees, terms} --> X24[X24 vendor per-booking]
-  Q13 --> X26[X26 list per-account]
+  Q15{Q15 counsel, signing entity} --> X24[X24 vendor per-booking]
+  Q13{Q13 list-buyer fee} --> X26[X26 list per-account]
 ```
 
 ## 4. Recommended immediate work package
@@ -161,15 +161,15 @@ flowchart TD
 | Q3 | Does the published app have `DATABASE_URL` set (Postgres), or has it been running on in-memory PGlite? | X17; if PGlite, every save has been lost on restart. | **Unknown.** `brickline-83d7` is a private app on khaled's Cursor account, so it cannot be opened from Omar's account or this agent, and the repo declares no database for it. Settings now shows "Where your changes are saved" after the next publish; or test once: change a setting, republish, see if it stays. |
 | Q4 | Export `/export/deals` and lead statuses so business baselines exist (deals found, contacted, quoted, booked, fees, hours). | `docs/22` §4.6 is all unknown. | **Agreed.** Needs the CSVs from whoever records deals: `/export/deals` and `/export/leads` on the app they use (the live app only opens for its owner). Keep the files out of git while the repo is public. |
 | Q5 | Thresholds: minimum deal value for multi-service coordination; value of a founder hour. | Router v0, package economics. | — |
-| Q6 | Fee models: keep `markup` disabled? Has counsel reviewed referral-fee disclosure? | `docs/26` §1. | — |
+| Q6 | Fee models: keep `markup` disabled? Has counsel reviewed referral-fee disclosure? | `docs/26` §1. | **Markup stays disabled** (Omar's 10% + 10% decision: no markup reselling). Counsel review still open (Q15). |
 | Q7 | Can the founder label ~300 items for B-INT? | X11 quality bar. | — |
 | Q8 | Monthly dollar caps for paid LLMs and data providers. | X13, X23, social-listening quotes. | — |
 | Q9 | Whose decisions do D-031–D-033 record on this fork (Omar), and is khaled's original repository still the upstream? | Decision log ownership. | — |
 | Q10 | Exact URLs for "DSH Free Model", "Hallmark" and "Ponytail". | `docs/24` Hold rows. | — |
 | Q11 | Can Cursor usage (cost, tokens per agent run) be exported from the dashboard? | Development baselines are [U] without it. | — |
 | Q12 | Is the weekly refresh timer alive? The snapshot's data is through 2026-11-17. | Warehouse freshness. | — |
-| Q13 | First RaaS fee to offer: event vendors % of booking or flat; contractors % of job or flat per won job? | X24–X26 pricing. | — |
-| Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? | Cash timing (`docs/29` §5). | — |
+| Q13 | First RaaS fee to offer: event vendors % of booking or flat; contractors % of job or flat per won job? | X24–X26 pricing. | **Events: 10% + 10%** (Omar). Vendors pay 10% of each booking from a Brickline introduction; the client pays a separate 10% coordination and service fee. On $5,000 of vendor services the client pays $5,500 in total and Brickline earns $1,000. Both fees are disclosed to the client; clients contract with vendors directly; no markup (`docs/29` §5.1, D-034). Contractors and list buyers still open. |
+| Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? | Cash timing (`docs/29` §5). | **Events: no per-introduction fee** (Omar); Brickline is paid only when a booking happens. Still to confirm: fee basis (tax, delivery, gratuity), when the client fee is due and whether it is refundable (`docs/29` §5.1). |
 | Q15 | Who reviews the per-result agreement, and which legal entity signs with vendors? | Before the first signature. | — |
 | Q16 | Which 5 event vendors and 2–3 contractors to approach first? | X24, X25. | — |
 
