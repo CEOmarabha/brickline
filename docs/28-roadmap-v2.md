@@ -15,7 +15,7 @@
 | X6 | Request, LLM and stage metrics | A | **done** (`def38fe`) |
 | X7 | Socrata keyset paging and incremental sync | A | next |
 | X8 | Warehouse sync/build metrics; skip unchanged steps | A | next |
-| X9 | Event-store hygiene + digest freshness alert | B | next (gate fix done in `5b5f46f`) |
+| X9 | Event-store hygiene + digest freshness alert | B | in review (gate fix done in `5b5f46f`) |
 | X10 | Structured event metadata (JSON-LD, iCal) | B | built (2026-11-29) |
 | X11 | Purchasing-intent rules fix + B-INT seed set | B | next |
 | X12 | Canonical event identity across sources | B | after X10, X11 |
