@@ -39,3 +39,6 @@ jobs:
             git commit -m "chore: daily event-lead scan"
             git push
           fi
+      # Runs on skipped triggers too, so a day with no digest turns the workflow red instead of passing silently.
+      - name: Fail when the newest digest is older than 30 hours
+        run: python -m engine.leads.event_scan --check-digest-age

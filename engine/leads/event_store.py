@@ -4,9 +4,10 @@ from __future__ import annotations
 
 import json
 import os
-from datetime import datetime
+from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
+from zoneinfo import ZoneInfo
 
 from engine.leads.event_models import REVIEW_STATUSES, chicago_now, strip_personal_contacts
 
@@ -15,19 +16,78 @@ DIGEST_OUT = Path("web/data/event-digest.json")
 STATE_OUT = Path("data/event-scan-state.json")
 REVIEWS_OUT = Path("data/event-lead-reviews.json")
 MAX_SHIPPED = 600
+UNSEEN_DAYS = 7
+DIGEST_MAX_AGE_HOURS = 30
 
 
-def load_previous(path: Path = JSON_OUT) -> dict[str, dict]:
+def _load_items(path: Path) -> dict[str, dict]:
     if not path.is_file():
         return {}
     try:
         data = json.loads(path.read_text(encoding="utf-8"))
-    except json.JSONDecodeError:
+    except (OSError, json.JSONDecodeError):
         return {}
     items = data.get("items") if isinstance(data, dict) else None
     if not isinstance(items, list):
         return {}
     return {r["item_hash"]: r for r in items if isinstance(r, dict) and r.get("item_hash")}
+
+
+def load_previous(path: Path = JSON_OUT, state_path: Path | None = None) -> dict[str, dict]:
+    """Shipped items plus the local history in the state file; the later last_seen wins per item.
+
+    The state file is gitignored, so CI runs start from the shipped list only."""
+    out = _load_items(STATE_OUT if state_path is None else state_path)
+    for key, row in _load_items(path).items():
+        old = out.get(key)
+        if old is None or str(row.get("last_seen") or "") >= str(old.get("last_seen") or ""):
+            out[key] = row
+    return out
+
+
+def last_day(row: dict) -> date | None:
+    """The event's last day: its end date when it is on or after the start, otherwise the start."""
+    days = []
+    for field in ("start", "end"):
+        value = row.get(field)
+        if isinstance(value, str) and len(value) >= 10:
+            try:
+                days.append(date.fromisoformat(value[:10]))
+            except ValueError:
+                pass
+    return max(days) if days else None
+
+
+def drop_reason(row: dict, now: datetime) -> str | None:
+    """'past' when the event ended before today (America/Chicago), 'unseen' when no scan has seen it for
+    UNSEEN_DAYS, otherwise None. Undated items stay until they go unseen."""
+    end = last_day(row)
+    if end is not None and end < now.date():
+        return "past"
+    seen = row.get("last_seen")
+    if isinstance(seen, str) and seen:
+        try:
+            seen_at = datetime.fromisoformat(seen)
+        except ValueError:
+            return None
+        if seen_at.tzinfo is None:
+            seen_at = seen_at.replace(tzinfo=now.tzinfo)
+        if now - seen_at > timedelta(days=UNSEEN_DAYS):
+            return "unseen"
+    return None
+
+
+def split_active(items: list[dict], now: datetime) -> tuple[list[dict], dict[str, int]]:
+    """Items fit to ship, plus how many were held back per reason. Order is preserved."""
+    active: list[dict] = []
+    dropped = {"past": 0, "unseen": 0}
+    for row in items:
+        reason = drop_reason(row, now)
+        if reason is None:
+            active.append(row)
+        else:
+            dropped[reason] += 1
+    return active, dropped
 
 
 def merge(previous: dict[str, dict], incoming: list[dict], now: datetime | None = None) -> list[dict]:
@@ -78,19 +138,31 @@ def sanitize_for_ship(row: dict) -> dict:
     return shipped
 
 
-def write_json(items: list[dict], *, notes: list[dict], as_of: str, path: Path = JSON_OUT) -> Path:
-    shipped = [sanitize_for_ship(r) for r in items[:MAX_SHIPPED]]
+def write_json(
+    items: list[dict],
+    *,
+    notes: list[dict],
+    as_of: str,
+    path: Path = JSON_OUT,
+    now: datetime | None = None,
+    state_path: Path | None = None,
+) -> Path:
+    """Ship upcoming, recently seen items; the gitignored state file keeps every item as history."""
+    now = now or chicago_now()
+    active, dropped = split_active(items, now)
+    shipped = [sanitize_for_ship(r) for r in active[:MAX_SHIPPED]]
     payload = {
         "asOf": as_of,
-        "generatedAt": chicago_now().isoformat(),
-        "counts": _counts(items),
+        "generatedAt": now.isoformat(),
+        "counts": _counts(active, history=len(items), dropped=dropped),
         "notes": notes,
         "items": shipped,
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    STATE_OUT.parent.mkdir(parents=True, exist_ok=True)
-    STATE_OUT.write_text(
+    state = STATE_OUT if state_path is None else state_path
+    state.parent.mkdir(parents=True, exist_ok=True)
+    state.write_text(
         json.dumps({"asOf": as_of, "items": items}, ensure_ascii=False, default=str) + "\n",
         encoding="utf-8",
     )
@@ -107,19 +179,69 @@ def digest_as_of(path: Path = DIGEST_OUT) -> str | None:
     return value if isinstance(value, str) else None
 
 
-def write_digest(items: list[dict], *, as_of: str, path: Path = DIGEST_OUT, limit: int = 40) -> Path:
-    newish = [r for r in items if r.get("is_new") or r.get("changed") or (r.get("review_status") == "new")]
+def write_digest(
+    items: list[dict],
+    *,
+    as_of: str,
+    path: Path = DIGEST_OUT,
+    limit: int = 40,
+    now: datetime | None = None,
+) -> Path:
+    now = now or chicago_now()
+    active, dropped = split_active(items, now)
+    newish = [r for r in active if r.get("is_new") or r.get("changed") or (r.get("review_status") == "new")]
     top = sorted(newish, key=lambda r: (-float(r.get("score") or 0), r.get("item_hash") or ""))[:limit]
     payload = {
         "asOf": as_of,
+        "generatedAt": now.isoformat(),
         "timezone": "America/Chicago",
         "title": f"Event leads digest for {as_of}",
-        "counts": _counts(items),
+        "counts": _counts(active, history=len(items), dropped=dropped),
         "top": [sanitize_for_ship(r) for r in top],
     }
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(json.dumps(payload, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return path
+
+
+def digest_generated_at(path: Path = DIGEST_OUT, leads_path: Path = JSON_OUT) -> datetime | None:
+    """When the newest digest was written. Digests from before generatedAt existed fall back to the leads
+    snapshot written in the same run, then to midnight America/Chicago of asOf (the earliest it could be)."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not isinstance(data, dict):
+        return None
+    stamp = data.get("generatedAt")
+    if not isinstance(stamp, str):
+        try:
+            leads = json.loads(leads_path.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            leads = {}
+        if isinstance(leads, dict) and leads.get("asOf") == data.get("asOf"):
+            stamp = leads.get("generatedAt")
+    if isinstance(stamp, str):
+        try:
+            parsed = datetime.fromisoformat(stamp)
+            return parsed if parsed.tzinfo else parsed.replace(tzinfo=ZoneInfo("America/Chicago"))
+        except ValueError:
+            pass
+    as_of = data.get("asOf")
+    try:
+        day = date.fromisoformat(as_of) if isinstance(as_of, str) else None
+    except ValueError:
+        day = None
+    return datetime.combine(day, time(0), ZoneInfo("America/Chicago")) if day else None
+
+
+def digest_age_hours(
+    now: datetime | None = None, path: Path = DIGEST_OUT, leads_path: Path = JSON_OUT
+) -> float | None:
+    generated = digest_generated_at(path, leads_path)
+    if generated is None:
+        return None
+    return ((now or chicago_now()) - generated).total_seconds() / 3600
 
 
 def reviews_path() -> Path:
@@ -261,17 +383,24 @@ def upsert_postgres(items: list[dict]) -> str:
     return f"upserted {len(rows)}"
 
 
-def _counts(items: list[dict]) -> dict[str, Any]:
+def _counts(
+    items: list[dict], *, history: int | None = None, dropped: dict[str, int] | None = None
+) -> dict[str, Any]:
     by_source: dict[str, int] = {}
     by_region: dict[str, int] = {}
     for r in items:
         by_source[r.get("source") or "unknown"] = by_source.get(r.get("source") or "unknown", 0) + 1
         if r.get("region"):
             by_region[r["region"]] = by_region.get(r["region"], 0) + 1
-    return {
+    counts: dict[str, Any] = {
         "total": len(items),
         "new": sum(1 for r in items if r.get("is_new")),
         "changed": sum(1 for r in items if r.get("changed")),
         "bySource": dict(sorted(by_source.items(), key=lambda kv: (-kv[1], kv[0]))),
         "byRegion": by_region,
     }
+    if history is not None:
+        counts["history"] = history
+    if dropped is not None:
+        counts["dropped"] = dict(dropped)
+    return counts
