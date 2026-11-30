@@ -410,6 +410,45 @@ def _csv(name: str) -> str:
     return f"read_csv('{RAW / name}/page-*.csv', header=true, all_varchar=true, union_by_name=true)"
 
 
+def permit_parties_sql(source: str) -> str:
+    """One row per named contact slot (1-15) on a permit, with a role and a normalized name key.
+
+    The 15 slots are unnested in one pass over `source`. A UNION ALL of 15 SELECTs read the permit CSVs
+    15 times: 5.9 s vs 1.5 s on 854,069 permits with identical rows (docs/22-engineering-baseline.md).
+    """
+    types = ", ".join(f"contact_{i}_type" for i in range(1, 16))
+    names = ", ".join(f"contact_{i}_name" for i in range(1, 16))
+    return f"""
+        SELECT *,
+            CASE
+                WHEN role_raw LIKE '%OWNER AS GENERAL%' THEN 'owner_gc'
+                WHEN role_raw LIKE '%GENERAL CONTRACTOR%' THEN 'gc'
+                WHEN role_raw LIKE '%ELECTRIC%' THEN 'electrical'
+                WHEN role_raw LIKE '%PLUMB%' THEN 'plumbing'
+                WHEN role_raw LIKE '%VENTILATION%' OR role_raw LIKE '%REFRIGERATION%' THEN 'hvac'
+                WHEN role_raw LIKE '%MASON%' THEN 'masonry'
+                WHEN role_raw LIKE '%ARCHITECT%' OR role_raw LIKE '%DESIGN PROFESSIONAL%' THEN 'architect'
+                WHEN role_raw LIKE '%ENGINEER%' THEN 'engineer'
+                WHEN role_raw LIKE '%OWNER%' THEN 'owner'
+                WHEN role_raw LIKE '%EXPEDITOR%' THEN 'expediter'
+                WHEN role_raw LIKE '%SIGN%' THEN 'sign'
+                WHEN role_raw LIKE '%ELEVATOR%' THEN 'elevator'
+                WHEN role_raw LIKE '%WRECK%' OR role_raw LIKE '%DEMOLI%' THEN 'wrecking'
+                ELSE 'other'
+            END AS role,
+            -- name key: strip punctuation and common legal suffixes so variants collapse
+            trim(regexp_replace(regexp_replace(name_raw, '[^A-Z0-9 ]', ' ', 'g'),
+                '\\b(INC|INCORPORATED|LLC|L L C|CO|CORP|CORPORATION|COMPANY|LTD|LP|L P|THE)\\b', ' ', 'g'))
+                AS name_key
+        FROM (
+            SELECT id AS permit_id, CAST(i AS INTEGER) AS slot, upper(trim(types[i])) AS role_raw,
+                upper(trim(names[i])) AS name_raw
+            FROM (SELECT id, [{types}] AS types, [{names}] AS names FROM {source}) AS s, range(1, 16) AS r(i)
+            WHERE names[i] IS NOT NULL AND trim(names[i]) <> ''
+        )
+    """
+
+
 def missing_raw() -> list[str]:
     """Raw inputs `build` reads that `sync` has not downloaded yet."""
     wanted = {ds.name: "page-*.csv" for ds in DATASETS}
@@ -472,37 +511,7 @@ def build() -> None:
     con.execute("UPDATE permits SET pin10 = left(pin10, 10)")
 
     print("build permit_parties")
-    unions = " UNION ALL ".join(
-        f"SELECT id AS permit_id, {i} AS slot, upper(trim(contact_{i}_type)) AS role_raw, "
-        f"upper(trim(contact_{i}_name)) AS name_raw FROM {_csv('permits')} "
-        f"WHERE contact_{i}_name IS NOT NULL AND trim(contact_{i}_name) <> ''"
-        for i in range(1, 16)
-    )
-    con.execute(f"""
-        CREATE TABLE permit_parties AS
-        SELECT *,
-            CASE
-                WHEN role_raw LIKE '%OWNER AS GENERAL%' THEN 'owner_gc'
-                WHEN role_raw LIKE '%GENERAL CONTRACTOR%' THEN 'gc'
-                WHEN role_raw LIKE '%ELECTRIC%' THEN 'electrical'
-                WHEN role_raw LIKE '%PLUMB%' THEN 'plumbing'
-                WHEN role_raw LIKE '%VENTILATION%' OR role_raw LIKE '%REFRIGERATION%' THEN 'hvac'
-                WHEN role_raw LIKE '%MASON%' THEN 'masonry'
-                WHEN role_raw LIKE '%ARCHITECT%' OR role_raw LIKE '%DESIGN PROFESSIONAL%' THEN 'architect'
-                WHEN role_raw LIKE '%ENGINEER%' THEN 'engineer'
-                WHEN role_raw LIKE '%OWNER%' THEN 'owner'
-                WHEN role_raw LIKE '%EXPEDITOR%' THEN 'expediter'
-                WHEN role_raw LIKE '%SIGN%' THEN 'sign'
-                WHEN role_raw LIKE '%ELEVATOR%' THEN 'elevator'
-                WHEN role_raw LIKE '%WRECK%' OR role_raw LIKE '%DEMOLI%' THEN 'wrecking'
-                ELSE 'other'
-            END AS role,
-            -- name key: strip punctuation and common legal suffixes so variants collapse
-            trim(regexp_replace(regexp_replace(name_raw, '[^A-Z0-9 ]', ' ', 'g'),
-                '\\b(INC|INCORPORATED|LLC|L L C|CO|CORP|CORPORATION|COMPANY|LTD|LP|L P|THE)\\b', ' ', 'g'))
-                AS name_key
-        FROM ({unions})
-    """)
+    con.execute(f"CREATE TABLE permit_parties AS {permit_parties_sql(_csv('permits'))}")
     con.execute("UPDATE permit_parties SET name_key = trim(regexp_replace(name_key, '\\s+', ' ', 'g'))")
 
     print("build violations")

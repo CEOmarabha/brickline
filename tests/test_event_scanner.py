@@ -416,13 +416,32 @@ class ListingsTests(unittest.TestCase):
 
 
 class ScanGateTests(unittest.TestCase):
-    def test_require_chicago_hour_skips(self):
-        fake = datetime(2026, 11, 25, 15, 0, tzinfo=ZoneInfo("America/Chicago"))
+    def test_daily_gate_skips_before_seven(self):
+        fake = datetime(2026, 11, 25, 6, 0, tzinfo=ZoneInfo("America/Chicago"))
         with patch("engine.leads.event_scan.chicago_now", return_value=fake):
             with patch("engine.leads.event_scan.collect_all") as collect:
                 code = run(public_only=True, use_llm=False, require_chicago_hour=True)
         self.assertEqual(code, 0)
         collect.assert_not_called()
+
+    def test_daily_gate_skips_when_todays_digest_exists(self):
+        fake = datetime(2026, 11, 25, 15, 0, tzinfo=ZoneInfo("America/Chicago"))
+        with patch("engine.leads.event_scan.chicago_now", return_value=fake):
+            with patch("engine.leads.event_store.digest_as_of", return_value="2026-11-25"):
+                with patch("engine.leads.event_scan.collect_all") as collect:
+                    code = run(public_only=True, use_llm=False, require_chicago_hour=True)
+        self.assertEqual(code, 0)
+        collect.assert_not_called()
+
+    def test_daily_gate_runs_late_trigger_when_no_digest_today(self):
+        fake = datetime(2026, 11, 28, 14, 47, tzinfo=ZoneInfo("America/Chicago"))
+        with patch("engine.leads.event_scan.chicago_now", return_value=fake):
+            with patch("engine.leads.event_store.digest_as_of", return_value="2026-11-25"):
+                with patch(
+                    "engine.leads.event_scan.collect_all", side_effect=RuntimeError("collect reached")
+                ):
+                    with self.assertRaises(RuntimeError):
+                        run(public_only=True, use_llm=False, require_chicago_hour=True)
 
     def test_public_only_skips_authenticated_social(self):
         with patch("engine.leads.event_scan.collect_park_district", return_value=[]):

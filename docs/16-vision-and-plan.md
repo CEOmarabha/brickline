@@ -1,6 +1,20 @@
 # 16 — Vision, where we are, and what to do now vs later
 
-*v1.1, 2026-11-18 (founder chose to test event services and brokered referrals; see the update in §4).* *v1, 2026-11-17. Written after testing the event, brokerage, cleaning, dumpster and national-expansion ideas against real Chicago records (signal lab round 6). Numbers come from `13-signal-lab.md`, the backtests and the snapshot; anything not measured is labelled [hypothesis].*
+*v2.0, 2026-11-28: Brickline Master Directive V2 (D-031–D-033); §0 is current, §1–§5 are kept as the v1 record.* *v1.1, 2026-11-18 (founder chose to test event services and brokered referrals; see the update in §4).* *v1, 2026-11-17. Written after testing the event, brokerage, cleaning, dumpster and national-expansion ideas against real Chicago records (signal lab round 6). Numbers come from `13-signal-lab.md`, the backtests and the snapshot; anything not measured is labelled [hypothesis].*
+
+## 0. Directive V2 (2026-11-28)
+
+**Vision.** Brickline becomes a multi-industry intelligence, opportunity-discovery, service-brokerage, pricing and business-automation platform: it finds signals of future activity, works out the purchases they create, matches vendors, prices packages, supports brokered transactions and learns from real outcomes. It maximizes useful, verified, actionable and profitable intelligence per dollar and per founder hour, not data volume, AI usage or feature count. It stays the founder's own brokerage tool first and becomes software for other businesses later.
+
+**What changed from v1.** Event intelligence and event brokerage were "Later" and "No" in §3; they are now the first vertical (D-031), with the evidence that made v1 cautious kept as design constraints: city permits show new events late (median 3 days after start for Park District), so early discovery comes from calendars, listings, social sources with permission and partnerships (`docs/25`); recurring series remain the strongest early signal. The opportunity router and lifecycle relationships move from "Later" to "start simple": transparent rules and warehouse keys first (`docs/27`). Collection follows a source-by-source permission policy instead of a blanket rule (D-032). Every optimization needs a measured baseline (D-033, `docs/23`).
+
+**Where we are (2026-11-28, `docs/22`).** Built and verified: the weekly public-records engine, 7,528 property and business leads, 17 lifecycles, the event board, the daily event scanner, the deal pipeline and the assistant. Measured this week: the daily scanner had produced no digest since it merged (fixed); 20% of stored event leads were past-dated; the rule "intent" flag marks announcements as vendor needs; the public repository exposes private individuals' names and addresses. Not known from here: any business outcome (deals live in production Postgres).
+
+**How it earns (D-034, 2026-11-29):** results as a service: vendors, contractors and list buyers pay for verified results (a booked event, a won job, a new account), checked against public permits and licenses where possible; fee levels are tested, not assumed (`docs/29`).
+
+**Now:** the owner makes the repository private; then the immediate work package in `docs/28` §4 (event store hygiene, structured event metadata, intent rule fixes, warehouse metrics, auth tests). **Next:** canonical events, the intent classifier with a labeled set, vendor offerings and the three-package estimate (`docs/26`). **Later, gated on data:** model routing and gateways, the router learning from outcomes, cross-industry timelines, computer-use research agents.
+
+**Never (unchanged):** bulk DMs or follows, fake accounts, captcha-solving, bypassing access controls or a source's restrictions, reselling rentals or contracting in Brickline's own name, autodialed or AI calls, texts without consent, private persons' phones or emails in shipped files.
 
 ## 1. The vision in one paragraph
 
@@ -54,7 +68,7 @@ Brickline finds **who is about to buy, from public records, before it is obvious
 
 **Later (after ~10 paid outcomes):** opportunity router and vendor matching, address timeline demo, recurring-event alerts if a rental buyer appears, paid contact enrichment, a second city.
 
-**Never (or until the law and the business change):** bulk DMs or follows, fake-account farms, captcha-solving services, reselling rentals or contracting work in our own name, referral fees in healthcare, autodialed or AI calls, texts without consent. Authenticated social *collection* with the team's own sessions is in D-029 / `docs/21` (Omar accepted the account risk); stop it if a platform objects.
+**Never (or until the law and the business change):** bulk DMs or follows, fake-account farms, captcha-solving services, reselling rentals or contracting work in our own name, referral fees in healthcare, autodialed or AI calls, texts without consent. Authenticated social *collection* with the team's own sessions is in D-029 / `docs/21` (Omar accepted the account risk); since 2026-11-28 it is classed "restricted" under the source-specific policy (D-032); on 2026-11-29 Omar kept it with the risk accepted (local only, throttled, team accounts).
 
 ## 5. How to pitch (from computed numbers)
 

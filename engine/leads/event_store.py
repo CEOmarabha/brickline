@@ -97,6 +97,16 @@ def write_json(items: list[dict], *, notes: list[dict], as_of: str, path: Path =
     return path
 
 
+def digest_as_of(path: Path = DIGEST_OUT) -> str | None:
+    """The America/Chicago date of the last digest written, or None."""
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    value = data.get("asOf") if isinstance(data, dict) else None
+    return value if isinstance(value, str) else None
+
+
 def write_digest(items: list[dict], *, as_of: str, path: Path = DIGEST_OUT, limit: int = 40) -> Path:
     newish = [r for r in items if r.get("is_new") or r.get("changed") or (r.get("review_status") == "new")]
     top = sorted(newish, key=lambda r: (-float(r.get("score") or 0), r.get("item_hash") or ""))[:limit]

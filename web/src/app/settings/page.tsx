@@ -7,6 +7,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { pct } from "@/lib/format";
 import { isHttpUrl } from "@/lib/links";
 import { getSnapshot, leadsForWorkspace } from "@/lib/snapshot";
+import { onPublishedHost, storageMode } from "@/lib/storage-mode";
 import { targetOptions } from "@/lib/targets";
 import { getWorkspace } from "@/lib/workspace";
 
@@ -33,9 +34,22 @@ async function Settings() {
     .map((a) => ({ id: a.id, name: a.name, leads: leads.filter((l) => l.communityArea === a.id).length }))
     .sort((a, b) => a.name.localeCompare(b.name));
   const { winRate, margin } = snap.meta.assumptions;
+  const storage = storageMode();
 
   return (
     <div className="grid gap-6 lg:grid-cols-3">
+      <Card className="lg:col-span-3" data-storage-mode={storage}>
+        <CardHeader>
+          <CardTitle>Where your changes are saved</CardTitle>
+          <CardDescription>
+            {storage === "database"
+              ? "In the app's Postgres database. Lead statuses, deals, settings and reviews survive restarts."
+              : onPublishedHost()
+                ? "Temporarily, in memory: this published app has no database connected, so lead statuses, deals, settings and reviews are lost whenever it restarts. Attach a Postgres database before relying on it."
+                : "Temporarily, in memory: no DATABASE_URL is set on this server, so changes are lost when it restarts."}
+          </CardDescription>
+        </CardHeader>
+      </Card>
       <Card className="lg:col-span-2">
         <CardContent>
           <SettingsForm

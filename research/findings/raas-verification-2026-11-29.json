@@ -1,0 +1,88 @@
+{
+  "probe": "raas-verification",
+  "date": "2026-11-29",
+  "issued_since": "2024-01-01",
+  "definition": "permit names a party whose role is a contractor trade or whose role text contains CONTRACTOR, excluding owners and owner-as-general-contractor",
+  "trades": {
+    "porch": {
+      "permits": 8365,
+      "name_a_contractor": 8132,
+      "share": 0.972,
+      "trade_role": "gc",
+      "name_the_trade_role": 7725,
+      "trade_role_share": 0.923
+    },
+    "masonry": {
+      "permits": 10846,
+      "name_a_contractor": 10785,
+      "share": 0.994,
+      "trade_role": "masonry",
+      "name_the_trade_role": 7555,
+      "trade_role_share": 0.697
+    },
+    "roofing": {
+      "permits": 13855,
+      "name_a_contractor": 13711,
+      "share": 0.99,
+      "trade_role": "gc",
+      "name_the_trade_role": 13327,
+      "trade_role_share": 0.962
+    },
+    "electrical": {
+      "permits": 19423,
+      "name_a_contractor": 19397,
+      "share": 0.999,
+      "trade_role": "electrical",
+      "name_the_trade_role": 18196,
+      "trade_role_share": 0.937
+    },
+    "plumbing": {
+      "permits": 9492,
+      "name_a_contractor": 9463,
+      "share": 0.997,
+      "trade_role": "plumbing",
+      "name_the_trade_role": 8843,
+      "trade_role_share": 0.932
+    },
+    "hvac": {
+      "permits": 3647,
+      "name_a_contractor": 3618,
+      "share": 0.992,
+      "trade_role": "hvac",
+      "name_the_trade_role": 1466,
+      "trade_role_share": 0.402
+    },
+    "signs": {
+      "permits": 6822,
+      "name_a_contractor": 6767,
+      "share": 0.992,
+      "trade_role": "sign",
+      "name_the_trade_role": 443,
+      "trade_role_share": 0.065
+    },
+    "elevator": {
+      "permits": 3733,
+      "name_a_contractor": 3732,
+      "share": 1.0,
+      "trade_role": "elevator",
+      "name_the_trade_role": 3253,
+      "trade_role_share": 0.871
+    },
+    "fire_alarm": {
+      "permits": 4319,
+      "name_a_contractor": 4312,
+      "share": 0.998,
+      "trade_role": "gc",
+      "name_the_trade_role": 767,
+      "trade_role_share": 0.178
+    },
+    "solar": {
+      "permits": 5907,
+      "name_a_contractor": 5898,
+      "share": 0.998,
+      "trade_role": "gc",
+      "name_the_trade_role": 5854,
+      "trade_role_share": 0.991
+    }
+  }
+}
