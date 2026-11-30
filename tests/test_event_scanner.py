@@ -6,7 +6,7 @@ import json
 import os
 import tempfile
 import unittest
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
 from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
@@ -18,7 +18,7 @@ from engine.collect.social.listings import parse_eventbrite_page
 from engine.collect.social.providers import page_looks_blocked, tavily_enabled
 from engine.leads import event_extract, event_store
 from engine.leads.event_models import RawEvent, strip_personal_contacts
-from engine.leads.event_scan import collect_all, run
+from engine.leads.event_scan import build_rows, check_digest_age, collect_all, run
 
 
 class ParkSliceTests(unittest.TestCase):
@@ -301,6 +301,231 @@ class StoreTests(unittest.TestCase):
         self.assertNotIn("cookies", out)
         self.assertNotIn("cookie", out["extra"])
         self.assertEqual(out["extra"]["page"], "https://www.facebook.com/events/")
+
+
+CHI = ZoneInfo("America/Chicago")
+HYGIENE_NOW = datetime(2026, 11, 30, 7, 5, tzinfo=CHI)
+
+
+def _lead(item_hash: str, *, start=None, end=None, last_seen="2026-11-30T07:00:00-06:00", **extra) -> dict:
+    row = {
+        "item_hash": item_hash,
+        "source": "tourism_rss",
+        "title": item_hash,
+        "start": start,
+        "end": end,
+        "last_seen": last_seen,
+        "score": 1,
+        "review_status": "new",
+        "is_new": True,
+    }
+    row.update(extra)
+    return row
+
+
+class HygieneTests(unittest.TestCase):
+    def test_drop_reasons_with_fixed_dates(self):
+        cases = {
+            "yesterday": (_lead("a", start="2026-11-29"), "past"),
+            "today": (_lead("b", start="2026-11-30"), None),
+            "running_through_dec_6": (_lead("c", start="2026-11-21", end="2026-12-06"), None),
+            "ended_yesterday": (_lead("d", start="2026-11-27", end="2026-11-29"), "past"),
+            "end_before_start_uses_start": (_lead("e", start="2026-12-05", end="2026-11-01"), None),
+            "undated_recent": (_lead("f"), None),
+            "seen_7_days_ago": (_lead("g", start="2026-12-12", last_seen="2026-11-23T07:05:00-06:00"), None),
+            "unseen_8_days": (
+                _lead("h", start="2026-12-12", last_seen="2026-11-22T07:00:00-06:00"),
+                "unseen",
+            ),
+            "undated_unseen": (_lead("i", last_seen="2026-11-01T07:00:00-05:00"), "unseen"),
+            "naive_last_seen": (_lead("j", last_seen="2026-11-29T07:00:00"), None),
+        }
+        for name, (row, reason) in cases.items():
+            with self.subTest(name):
+                self.assertEqual(event_store.drop_reason(row, HYGIENE_NOW), reason)
+
+    def test_feed_dated_rss_item_still_running_is_not_past(self):
+        # Visit Milwaukee RSS stores the feed's date as start; the text states the real run.
+        text = (
+            "11/20/2026 to 12/06/2026 - Friday, Nov 20: 4:00pm - 9:00pm Saturday, Nov 21 : 12:00pm - 10:00pm"
+        )
+        nov_25 = _lead("deer-25", start="2026-11-25", text=text, source="visit_milwaukee")
+        nov_29 = _lead("deer-29", start="2026-11-29", text=text, source="visit_milwaukee")
+        for row in (nov_25, nov_29):
+            with self.subTest(row["item_hash"]):
+                self.assertEqual(event_store.last_day(row), date(2026, 12, 6))
+                self.assertIsNone(event_store.drop_reason(row, HYGIENE_NOW))
+                self.assertIsNone(event_store.drop_reason(row, datetime(2026, 12, 6, 20, 0, tzinfo=CHI)))
+                self.assertEqual(
+                    event_store.drop_reason(row, datetime(2026, 12, 7, 7, 0, tzinfo=CHI)), "past"
+                )
+
+    def test_feed_date_alone_never_makes_an_item_past(self):
+        cases = {
+            "no_date_in_text": _lead(
+                "winterland", start="2026-11-25", source="choose_chicago", text="Winterland at Gallagher Way"
+            ),
+            "open_ended": _lead(
+                "weekly",
+                start="2026-11-25",
+                source="south_shore_cva",
+                text="Starting 09/23/2026 - Wednesdays",
+            ),
+        }
+        for name, row in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(event_store.last_day(row))
+                self.assertIsNone(event_store.drop_reason(row, HYGIENE_NOW))
+        one_day = _lead(
+            "plod", start="2026-11-26", source="south_shore_cva", text="11/26/2026 to 11/26/2026 - Run"
+        )
+        self.assertEqual(event_store.drop_reason(one_day, HYGIENE_NOW), "past")
+        unseen = dict(cases["no_date_in_text"], last_seen="2026-11-20T07:00:00-06:00")
+        self.assertEqual(event_store.drop_reason(unseen, HYGIENE_NOW), "unseen")
+        permit = _lead(
+            "permit", start="2026-11-25", source="chicago_park_district", text="Starting 09/23/2026"
+        )
+        self.assertEqual(event_store.drop_reason(permit, HYGIENE_NOW), "past")
+
+    def test_stated_range_is_ignored_when_it_ended_before_the_stored_date(self):
+        row = _lead("x", start="2026-11-25", text="Last year: 11/01/2025 to 11/30/2025")
+        self.assertEqual(event_store.last_day(row), date(2026, 11, 25))
+        self.assertEqual(event_store.drop_reason(row, HYGIENE_NOW), "past")
+        self.assertIsNone(event_store.stated_range("13/40/2026 to 12/06/2026"))
+        self.assertIsNone(event_store.stated_range("12/06/2026 to 11/20/2026"))
+
+    def test_scan_window_keeps_feed_dated_item_that_is_still_running(self):
+        item = RawEvent(
+            source="visit_milwaukee",
+            source_url="https://www.visitmilwaukee.org/event/deer-district-holiday-market/22768/",
+            title="Deer District Holiday Market",
+            start="2026-11-25",
+            city="Milwaukee",
+            region="milwaukee_se_wi",
+            text="11/20/2026 to 12/06/2026 - Friday, Nov 20: 4:00pm - 9:00pm",
+        )
+        stale = RawEvent(
+            source="visit_milwaukee",
+            source_url="https://www.visitmilwaukee.org/event/old/1/",
+            title="Old Fair",
+            start="2026-11-25",
+            city="Milwaukee",
+            region="milwaukee_se_wi",
+            text="11/20/2026 to 11/26/2026",
+        )
+        stats: dict[str, int] = {}
+        with patch("engine.leads.event_scan.chicago_today", return_value=date(2026, 11, 30)):
+            with patch("engine.leads.event_extract.in_fence", return_value=True):
+                rows = build_rows([item, stale], use_llm=False, stats=stats)
+        self.assertEqual([r["title"] for r in rows], ["Deer District Holiday Market"])
+        self.assertEqual(stats["outside_window"], 1)
+
+    def test_shipped_list_and_digest_hold_back_past_and_unseen_but_state_keeps_them(self):
+        items = [
+            _lead("upcoming", start="2026-12-12"),
+            _lead("past", start="2026-11-20"),
+            _lead("unseen", start="2026-12-20", last_seen="2026-11-10T07:00:00-06:00"),
+        ]
+        with tempfile.TemporaryDirectory() as tmp:
+            leads = Path(tmp) / "event-leads.json"
+            digest = Path(tmp) / "event-digest.json"
+            state = Path(tmp) / "state.json"
+            event_store.write_json(
+                items, notes=[], as_of="2026-11-30", path=leads, now=HYGIENE_NOW, state_path=state
+            )
+            event_store.write_digest(items, as_of="2026-11-30", path=digest, now=HYGIENE_NOW)
+            shipped = json.loads(leads.read_text(encoding="utf-8"))
+            top = json.loads(digest.read_text(encoding="utf-8"))
+            history = json.loads(state.read_text(encoding="utf-8"))
+        self.assertEqual([r["item_hash"] for r in shipped["items"]], ["upcoming"])
+        self.assertEqual(shipped["counts"]["total"], 1)
+        self.assertEqual(shipped["counts"]["history"], 3)
+        self.assertEqual(shipped["counts"]["dropped"], {"past": 1, "unseen": 1})
+        self.assertEqual([r["item_hash"] for r in top["top"]], ["upcoming"])
+        self.assertEqual(top["generatedAt"], HYGIENE_NOW.isoformat())
+        self.assertEqual({r["item_hash"] for r in history["items"]}, {"upcoming", "past", "unseen"})
+
+    def test_load_previous_keeps_history_and_prefers_the_later_last_seen(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            leads = Path(tmp) / "event-leads.json"
+            state = Path(tmp) / "state.json"
+            state.write_text(
+                json.dumps(
+                    {
+                        "items": [
+                            _lead("old", start="2026-11-01", review_status="contacted"),
+                            _lead("both", title="local copy", last_seen="2026-11-28T07:00:00-06:00"),
+                        ]
+                    }
+                ),
+                encoding="utf-8",
+            )
+            leads.write_text(
+                json.dumps(
+                    {"items": [_lead("both", title="ci copy", last_seen="2026-11-30T07:00:00-06:00")]}
+                ),
+                encoding="utf-8",
+            )
+            previous = event_store.load_previous(leads, state_path=state)
+            only_shipped = event_store.load_previous(leads, state_path=Path(tmp) / "missing.json")
+        self.assertEqual(set(previous), {"old", "both"})
+        self.assertEqual(previous["both"]["title"], "ci copy")
+        self.assertEqual(previous["old"]["review_status"], "contacted")
+        self.assertEqual(set(only_shipped), {"both"})
+
+    def test_digest_age_from_generated_at(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            digest = Path(tmp) / "event-digest.json"
+            digest.write_text(
+                json.dumps({"asOf": "2026-11-29", "generatedAt": "2026-11-29T07:00:00-06:00"}),
+                encoding="utf-8",
+            )
+            fresh = event_store.digest_age_hours(
+                datetime(2026, 11, 30, 13, 0, tzinfo=CHI), digest, Path(tmp) / "x"
+            )
+            stale = event_store.digest_age_hours(
+                datetime(2026, 11, 30, 13, 1, tzinfo=CHI), digest, Path(tmp) / "x"
+            )
+        self.assertAlmostEqual(fresh, 30.0)
+        self.assertGreater(stale, 30.0)
+
+    def test_digest_age_falls_back_to_leads_then_midnight(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            digest = Path(tmp) / "event-digest.json"
+            leads = Path(tmp) / "event-leads.json"
+            digest.write_text(json.dumps({"asOf": "2026-11-25"}), encoding="utf-8")
+            leads.write_text(
+                json.dumps({"asOf": "2026-11-25", "generatedAt": "2026-11-25T16:43:49-06:00"}),
+                encoding="utf-8",
+            )
+            from_leads = event_store.digest_generated_at(digest, leads)
+            leads.write_text(
+                json.dumps({"asOf": "2026-11-24", "generatedAt": "2026-11-24T08:00:00-06:00"}),
+                encoding="utf-8",
+            )
+            from_midnight = event_store.digest_generated_at(digest, leads)
+            missing = event_store.digest_generated_at(Path(tmp) / "none.json", leads)
+        self.assertEqual(from_leads, datetime(2026, 11, 25, 16, 43, 49, tzinfo=CHI))
+        self.assertEqual(from_midnight, datetime(2026, 11, 25, 0, 0, tzinfo=CHI))
+        self.assertIsNone(missing)
+
+    def test_check_digest_age_exit_codes(self):
+        now = datetime(2026, 11, 30, 7, 5, tzinfo=CHI)
+        with patch("engine.leads.event_scan.chicago_now", return_value=now):
+            with patch(
+                "engine.leads.event_store.digest_generated_at", return_value=now - timedelta(hours=29)
+            ):
+                self.assertEqual(check_digest_age(), 0)
+            with patch(
+                "engine.leads.event_store.digest_generated_at", return_value=now - timedelta(hours=31)
+            ):
+                self.assertEqual(check_digest_age(), 1)
+            with patch("engine.leads.event_store.digest_generated_at", return_value=None):
+                self.assertEqual(check_digest_age(), 1)
+
+    def test_workflow_runs_the_freshness_check(self):
+        workflow = Path(".github/workflows/event-scan.yml").read_text(encoding="utf-8")
+        self.assertIn("python -m engine.leads.event_scan --check-digest-age", workflow)
 
 
 class SessionTests(unittest.TestCase):

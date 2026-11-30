@@ -12,6 +12,10 @@ America/Chicago digest. Optional Postgres upsert when DATABASE_URL is set.
 
 `--public-only` still runs listing collectors (Eventbrite city pages, Meetup, …) and skips
 authenticated Facebook / Instagram / TikTok. GitHub Actions always uses --public-only.
+
+The shipped list and digest hold only upcoming items seen in the last 7 days; the gitignored
+data/event-scan-state.json keeps every item. `--check-digest-age` exits 1 when the newest
+digest is older than 30 hours.
 """
 
 from __future__ import annotations
@@ -115,7 +119,16 @@ def build_rows(raw_items, *, use_llm: bool, stats: dict[str, int] | None = None)
         if item.start:
             try:
                 start = date.fromisoformat(item.start[:10])
-                if start < today - timedelta(days=1) or start > hi:
+                last = event_store.last_day(
+                    {
+                        "source": item.source,
+                        "start": item.start,
+                        "end": item.end,
+                        "text": item.text,
+                        "title": item.title,
+                    }
+                )
+                if (last is not None and last < today - timedelta(days=1)) or start > hi:
                     stats["outside_window"] += 1
                     continue
             except ValueError:
@@ -171,8 +184,9 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
     merged = event_store.apply_postgres_reviews(merged)
     merged = event_store.apply_local_reviews(merged)
     as_of = now.date().isoformat()
-    event_store.write_json(merged, notes=notes, as_of=as_of)
-    event_store.write_digest(merged, as_of=as_of)
+    event_store.write_json(merged, notes=notes, as_of=as_of, now=now)
+    event_store.write_digest(merged, as_of=as_of, now=now)
+    shipped, dropped = event_store.split_active(merged, now)
     timings["merge_and_write"] = round(time.monotonic() - t0, 3)
     by = {}
     for r in merged:
@@ -194,6 +208,8 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
                 "new": sum(1 for r in merged if r.get("is_new")),
                 "changed": sum(1 for r in merged if r.get("changed")),
                 "by_source": by,
+                "shipped": len(shipped),
+                "dropped": dropped,
             },
             "http_totals": totals,
             "http_by_host": hosts,
@@ -206,6 +222,10 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
         f"(new {sum(1 for r in merged if r.get('is_new'))}); postgres {pg}; by source {by}"
     )
     print(
+        f"  shipped {len(shipped)}; held back in history: {dropped['past']} past, "
+        f"{dropped['unseen']} unseen for over {event_store.UNSEEN_DAYS} days"
+    )
+    print(
         f"  http: {totals['requests']} requests, {totals['retries']} retries, {totals['failed']} failed, "
         f"{totals['bytes'] / 1e6:.1f} MB; metrics {metrics_path}"
     )
@@ -216,6 +236,22 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
                     :220
                 ]
             )
+    return 0
+
+
+def check_digest_age(*, max_hours: float = event_store.DIGEST_MAX_AGE_HOURS) -> int:
+    """Exit 1 when the newest digest is missing or older than max_hours, so a silent outage turns CI red."""
+    now = chicago_now()
+    age = event_store.digest_age_hours(now)
+    if age is None:
+        print(f"stale: no readable digest at {event_store.DIGEST_OUT}")
+        return 1
+    generated = event_store.digest_generated_at()
+    label = generated.astimezone(now.tzinfo).isoformat() if generated else "unknown"
+    if age > max_hours:
+        print(f"stale: the newest digest is {age:.1f} h old (written {label}), limit {max_hours:g} h")
+        return 1
+    print(f"fresh: the newest digest is {age:.1f} h old (written {label}), limit {max_hours:g} h")
     return 0
 
 
@@ -232,7 +268,14 @@ def main() -> int:
         action="store_true",
         help="once per America/Chicago day: no-op before 07:00 or when today's digest already exists",
     )
+    ap.add_argument(
+        "--check-digest-age",
+        action="store_true",
+        help=f"no scan: exit 1 when the newest digest is older than {event_store.DIGEST_MAX_AGE_HOURS} hours",
+    )
     args = ap.parse_args()
+    if args.check_digest_age:
+        return check_digest_age()
     use_llm = not args.no_llm and event_extract.llm_available()
     return run(public_only=args.public_only, use_llm=use_llm, require_chicago_hour=args.require_chicago_hour)
 

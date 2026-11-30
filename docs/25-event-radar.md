@@ -138,7 +138,7 @@ flowchart LR
 - **Match:** auto-merge when title similarity ≥ 0.9 and place and date agree; review band 0.75–0.9; never merge on a similar name alone (also a `docs/27` rule).
 - **Rescheduled:** same series key with a changed date → link and keep both dates.
 - **Cancelled:** cancellation words in a fresh fetch, or gone from its source within 7 days of the date → flag, do not delete.
-- **Past:** start date before today → drop from the shipped list and digest, keep in history (X9).
+- **Past:** last day (end date, otherwise start date) before today → drop from the shipped list and digest, keep in history (X9). Items unseen by any scan for more than 7 days are held back the same way.
 - **Recurring:** series with two or more past occurrences get a predicted next date and a repeat probability from the backtested method.
 
 ## 7. First source experiment
