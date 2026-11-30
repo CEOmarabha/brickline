@@ -448,9 +448,10 @@ class ScanGateTests(unittest.TestCase):
             with patch("engine.leads.event_scan.collect_dcase_special_events", return_value=[]):
                 with patch("engine.leads.event_scan.collect_rss_calendars", return_value=[]):
                     with patch("engine.leads.event_scan.collect_warehouse_cdot", return_value=[]):
-                        with patch("engine.leads.event_scan.collect_social") as social:
-                            social.return_value = ([], [])
-                            collect_all(public_only=True)
+                        with patch("engine.leads.event_scan.collect_seed_calendars", return_value=([], [])):
+                            with patch("engine.leads.event_scan.collect_social") as social:
+                                social.return_value = ([], [])
+                                collect_all(public_only=True)
         social.assert_called_once_with(authenticated=False)
 
 
