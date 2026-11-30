@@ -172,6 +172,7 @@ flowchart TD
 | Q14 | Pure success fee, or a small fee per accepted introduction plus the success fee? | Cash timing (`docs/29` §5). | **Events: no per-introduction fee** (Omar); Brickline is paid only when a booking happens. Still to confirm: fee basis (tax, delivery, gratuity), when the client fee is due and whether it is refundable (`docs/29` §5.1). |
 | Q15 | Who reviews the per-result agreement, and which legal entity signs with vendors? | Before the first signature. | — |
 | Q16 | Which 5 event vendors and 2–3 contractors to approach first? | X24, X25. | — |
+| Q17 | How does Brickline earn from markets recruiting booth sellers (`lead_type` `booth_recruitment`): fill booths with partner vendors, rent tents, tables and heaters to organizers, or skip them? | Whether X10's vendor-application sources are worth adding; X22 routing. | — |
 
 **Assumptions made in these documents:** event services brokerage stays the first vertical; the three regions stay the geography; customers contract and pay vendors directly; one founder operates the app today, with multi-tenant use later; costs and quotas of providers are unknown until verified with a date.
 

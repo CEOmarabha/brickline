@@ -146,6 +146,16 @@ def build_rows(raw_items, *, use_llm: bool, stats: dict[str, int] | None = None)
     return kept
 
 
+def reclassify_previous(previous: dict[str, dict], today: date) -> dict[str, dict]:
+    """Stored rows not seen again would keep the classification of the run that found them."""
+    out = {}
+    for key, row in previous.items():
+        row = event_extract.reclassify(row)
+        row["score"] = event_extract.score(row, today)
+        out[key] = row
+    return out
+
+
 def write_metrics(metrics: dict, *, as_of: str, directory: Path = METRICS_DIR) -> Path:
     """Run metrics for baselines (gitignored). Holds counts and timings only, never page text or secrets."""
     directory.mkdir(parents=True, exist_ok=True)
@@ -173,7 +183,7 @@ def run(*, public_only: bool, use_llm: bool, require_chicago_hour: bool) -> int:
     event_extract.reset_llm_stats()
     timings: dict[str, float] = {}
     raw, notes = collect_all(public_only=public_only, timings=timings)
-    previous = event_store.load_previous()
+    previous = reclassify_previous(event_store.load_previous(), now.date())
     pipeline: dict[str, int] = {}
     t0 = time.monotonic()
     rows = build_rows(raw, use_llm=use_llm, stats=pipeline)

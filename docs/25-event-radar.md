@@ -84,6 +84,8 @@ Score definitions (initial deterministic formulas, tuned only on B-INT dev data 
 3. A frontier model only for levels 1–3 candidates and disagreements.
 4. The founder reviews the queue of levels 1–3 and every disagreement; the review becomes B-INT labels.
 
+**Rule fixes and lead type (X11, 2026-11-29).** `intent` now means a request that names a service ("need a DJ", "who do you recommend for photography", "photo booth … need quotes"); it no longer turns true because a service word appears. Tree and holiday lightings and the Park District "Venue Rental" permit type are removed before needs are matched. A vendor-call signal (`vendor_call`: "vendors wanted", "call for vendors", "vendor application", "apply for a booth", "if you are a vendor …") feeds a separate `lead_type`: `booth_recruitment` (an organizer selling booths, not buying services), `service_request`, or `event`. A vendor call wins over service words. Each scan re-runs the rules on stored rows, and `counts.byLeadType` reports the split. Measured on 2026-11-29: the 181 shipped leads went from 70 flagged as intent to 0 (all 70 were the false positives above), and none of them, nor any of the 266 items a fresh public run collected, is booth recruitment, because permits, tourism RSS and title-only Eventbrite items carry no vendor calls. On the public pages of the founder's Nov 29 list (23 fetched; LinkedIn skipped, 2 disallowed by robots.txt), 22 classify as booth recruitment and the 23rd is a market whose vendor lineup is full. How to earn from booth-recruiting markets is open (`docs/28` Q17).
+
 Accept a step only if B-INT macro-F1 stays within 1 point and level 1–3 recall does not drop more than 3 points (`docs/23`).
 
 ## 4. Event lifecycle intelligence

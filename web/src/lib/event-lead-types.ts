@@ -8,6 +8,10 @@ export const REVIEW_STATUS_LABEL: Record<ReviewStatus, string> = {
   contacted: "Contacted",
 };
 
+/** Set by engine/leads/event_extract.py; rows written before the classifier have none. */
+export const LEAD_TYPES = ["service_request", "booth_recruitment", "event"] as const;
+export type LeadType = (typeof LEAD_TYPES)[number];
+
 export interface EventLead {
   item_hash: string;
   source: string;
@@ -23,6 +27,9 @@ export interface EventLead {
   est_size?: number | null;
   vendor_needs?: string[];
   evidence_quote?: string | null;
+  lead_type?: string | null;
+  vendor_call?: boolean;
+  intent?: boolean;
   confidence?: number;
   score: number;
   review_status: ReviewStatus;
@@ -39,6 +46,7 @@ export interface EventLeadCounts {
   changed: number;
   bySource: Record<string, number>;
   byRegion: Record<string, number>;
+  byLeadType?: Record<string, number>;
 }
 
 export interface EventLeadNote {
@@ -68,6 +76,28 @@ export interface EventDigestFile {
 
 export function isReviewStatus(value: unknown): value is ReviewStatus {
   return typeof value === "string" && (REVIEW_STATUSES as readonly string[]).includes(value);
+}
+
+export function isLeadType(value: unknown): value is LeadType {
+  return typeof value === "string" && (LEAD_TYPES as readonly string[]).includes(value);
+}
+
+/** A short label for rows that ask for something; plain events get none. */
+export function leadTypeLabel(row: EventLead): string | null {
+  if (!isLeadType(row.lead_type)) return null;
+  const type: LeadType = row.lead_type;
+  switch (type) {
+    case "service_request":
+      return "Service request";
+    case "booth_recruitment":
+      return "Booth recruitment (the organizer wants booth sellers)";
+    case "event":
+      return null;
+    default: {
+      const unhandled: never = type;
+      return unhandled;
+    }
+  }
 }
 
 export function leadTitle(row: EventLead): string {

@@ -52,8 +52,45 @@ SIZE_RE = re.compile(
     r"(\d{2,4})\s*(?:guests?|people|pax|attendees|person)\b",
     re.I,
 )
-INTENT_RE = re.compile(
-    r"looking for|need a |need an |anyone know.*(dj|cater|venue|photo)|quien (?:sabe|tiene)",
+# A request must name a service: "Looking for something to do" or "Need a light bite" is marketing copy.
+SERVICE_TERMS = (
+    r"djs?|disc jockey|cater(?:er|ers|ing)|venue|banquet hall|event space|party hall"
+    r"|photographers?|photography|videographers?|videography|tents?|canopy|tables and chairs"
+    r"|(?:table|chair|tent|party) rentals?|bartenders?|bar service|florists?|decorators?|balloon"
+    r"|event planner|planner|coordinator|bounce house|inflatables?|photo booth|security"
+    r"|party bus|limo|shuttle|makeup artist|cake|bakery|officiant|food truck|band|musicians?|mariachi"
+)
+REQUEST_RE = re.compile(
+    r"\b(?:looking for|in search of|seeking|need(?:s|ed)?|hiring|anyone know(?: of)?"
+    r"|recommend(?:ation)?s? (?:for|on)|who (?:do|would|can) you recommend|quotes? (?:for|on)"
+    r"|quien (?:sabe|tiene)|busco|buscamos|necesito|necesitamos)"
+    rf"\W+(?:[\w'&-]+\W+){{0,3}}?(?:{SERVICE_TERMS})\b"
+    rf"|\b(?:{SERVICE_TERMS})\b[^.?!\n]{{0,60}}?\b(?:need(?:ing)? (?:a )?quotes?|quotes? please"
+    r"|send (?:me |us )?quotes?|get(?:ting)? quotes?)",
+    re.I,
+)
+# Organizers recruiting booth sellers ("vendors wanted", "call for vendors", "apply for a booth").
+VENDOR_CALL_RE = re.compile(
+    r"\bvendors? (?:wanted|needed)\b"
+    r"|\bcall(?:ing)? (?:all |for )(?:\w+ )?(?:vendors|crafters|makers|artisans|artists|exhibitors)\b"
+    r"|\b(?:looking for|seeking|accepting|recruiting|inviting) (?:\w+ ){0,2}"
+    r"(?:vendors|crafters|makers|artisans|exhibitors|sellers)\b"
+    r"|\bvendor (?:applications?|registration|sign[- ]?ups?|spots?|spaces?|booths?|tables?|fees?"
+    r"|opportunit(?:y|ies)|wait ?list)\b"
+    r"|\bapply (?:for|to be|as) (?:a |an )?(?:vendor|booth|exhibitor|maker)\b"
+    r"|\b(?:become|be|being) a vendor\b"
+    r"|\b(?:if you are|if you're|are you) (?:a |an )?(?:local )?(?:vendor|crafter|maker|artisan)s?\b"
+    r"|(?:\bfree|\$\d+) (?:for|to) vendors\b"
+    r"|(?<!photo )\bbooth (?:fees?|spaces?|spots?|applications?)\b"
+    r"|\bexhibitor (?:applications?|registration)\b",
+    re.I,
+)
+# Event names and permit types that only look like needs: a tree lighting is an event,
+# and a Park District "Venue Rental" permit means the venue is already booked.
+NEED_NOISE_RE = re.compile(
+    r"\b(?:(?:christmas|holiday|tree|menorah|hanukkah|chanukah|candle|diwali|kwanzaa)\s+)+lighting\b"
+    r"|\blighting (?:ceremony|celebration)\b"
+    r"|\bvenue rental\b",
     re.I,
 )
 
@@ -103,6 +140,7 @@ def in_fence(item: RawEvent) -> bool:
 
 
 def vendor_needs_of(text: str) -> list[str]:
+    text = NEED_NOISE_RE.sub(" ", text)
     found = []
     for key in VENDOR_NEEDS:
         if re.search(VENDOR_HINTS.get(key, rf"\b{key}\b"), text, re.I):
@@ -110,17 +148,53 @@ def vendor_needs_of(text: str) -> list[str]:
     return found
 
 
+def classify(text: str) -> dict[str, Any]:
+    """Rule classification of what an item asks for. A vendor call wins over a service request:
+    a market that wants "vendors and food trucks" is selling booths, not buying services."""
+    call = VENDOR_CALL_RE.search(text)
+    request = REQUEST_RE.search(text)
+    if call:
+        lead_type, match = "booth_recruitment", call
+    elif request:
+        lead_type, match = "service_request", request
+    else:
+        lead_type, match = "event", None
+    return {
+        "lead_type": lead_type,
+        "vendor_call": bool(call),
+        "intent": lead_type == "service_request",
+        "evidence_quote": _snippet(text, match.start()) if match else None,
+    }
+
+
+def lead_text(row: RawEvent | dict[str, Any]) -> str:
+    get = row.get if isinstance(row, dict) else lambda key: getattr(row, key, None)
+    return " ".join(str(x) for x in (get("title"), get("text"), get("venue"), get("city")) if x)
+
+
+def reclassify(row: dict[str, Any]) -> dict[str, Any]:
+    """Re-run the rules on a stored row so items not seen again lose the old false positives.
+    Model-extracted needs are kept; rule needs are recomputed."""
+    text = lead_text(row)
+    out = dict(row)
+    found = classify(text)
+    out.update(lead_type=found["lead_type"], vendor_call=found["vendor_call"], intent=found["intent"])
+    if found["evidence_quote"] or row.get("extractor") != "llm":
+        out["evidence_quote"] = found["evidence_quote"]
+    if row.get("extractor") != "llm":
+        out["vendor_needs"] = vendor_needs_of(text)
+    return out
+
+
 def rule_extract(item: RawEvent) -> dict[str, Any]:
-    text = " ".join(x for x in (item.title, item.text, item.venue, item.city) if x)
+    text = lead_text(item)
     size = None
     m = SIZE_RE.search(text)
     if m:
         size = int(m.group(1))
         if size > 5000:
             size = None
-    quote = None
-    if INTENT_RE.search(text):
-        quote = _snippet(text, INTENT_RE.search(text).start())
+    found = classify(text)
     needs = vendor_needs_of(text)
     region = item.region or geo_region(text, item.city)
     return {
@@ -132,9 +206,11 @@ def rule_extract(item: RawEvent) -> dict[str, Any]:
         "host_org": item.host_org,
         "est_size": size,
         "vendor_needs": needs,
-        "evidence_quote": quote,
+        "evidence_quote": found["evidence_quote"],
         "confidence": 0.55 if (item.title and item.start) else 0.35,
-        "intent": bool(INTENT_RE.search(text) or needs),
+        "intent": found["intent"],
+        "lead_type": found["lead_type"],
+        "vendor_call": found["vendor_call"],
     }
 
 

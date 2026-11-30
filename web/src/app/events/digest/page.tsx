@@ -4,7 +4,7 @@ import { Suspense } from "react";
 import { EmptyState, PageHeader, StatCard } from "@/components/bits";
 import { ReviewStatusSelect } from "@/components/events/review-status";
 import { Skeleton } from "@/components/ui/skeleton";
-import { leadTitle, leadWhen } from "@/lib/event-lead-types";
+import { leadTitle, leadTypeLabel, leadWhen } from "@/lib/event-lead-types";
 import { getEventDigest } from "@/lib/event-leads";
 import { count, dateLabel } from "@/lib/format";
 import { viewerId } from "@/lib/workspace";
@@ -57,6 +57,7 @@ async function EventDigestBody() {
           <ol className="space-y-4">
             {file.top.map((row, i) => {
               const when = leadWhen(row);
+              const kind = leadTypeLabel(row);
               return (
                 <li key={row.item_hash} className="grid gap-3 border-b pb-4 md:grid-cols-[1fr_12rem]">
                   <div className="min-w-0 space-y-1">
@@ -81,6 +82,7 @@ async function EventDigestBody() {
                       {row.venue ? ` · ${row.venue}` : ""}
                       {row.region ? ` · ${row.region}` : ""}
                     </div>
+                    {kind && <div className="text-sm font-medium">{kind}</div>}
                     {row.evidence_quote && (
                       <p className="text-sm italic text-muted-foreground">“{row.evidence_quote}”</p>
                     )}

@@ -421,16 +421,20 @@ def _counts(
 ) -> dict[str, Any]:
     by_source: dict[str, int] = {}
     by_region: dict[str, int] = {}
+    by_lead_type: dict[str, int] = {}
     for r in items:
         by_source[r.get("source") or "unknown"] = by_source.get(r.get("source") or "unknown", 0) + 1
         if r.get("region"):
             by_region[r["region"]] = by_region.get(r["region"], 0) + 1
+        lead_type = r.get("lead_type") or "unclassified"
+        by_lead_type[lead_type] = by_lead_type.get(lead_type, 0) + 1
     counts: dict[str, Any] = {
         "total": len(items),
         "new": sum(1 for r in items if r.get("is_new")),
         "changed": sum(1 for r in items if r.get("changed")),
         "bySource": dict(sorted(by_source.items(), key=lambda kv: (-kv[1], kv[0]))),
         "byRegion": by_region,
+        "byLeadType": by_lead_type,
     }
     if history is not None:
         counts["history"] = history

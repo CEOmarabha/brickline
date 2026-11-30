@@ -8,6 +8,7 @@ import {
   type EventLeadNote,
   type EventLeadsFile,
   leadTitle,
+  leadTypeLabel,
   leadWhen,
 } from "@/lib/event-lead-types";
 
@@ -33,6 +34,7 @@ function NoteList({ notes }: { notes: EventLeadNote[] }) {
 function LeadRow({ row, signedIn }: { row: EventLead; signedIn: boolean }) {
   const when = leadWhen(row);
   const needs = (row.vendor_needs ?? []).join(", ");
+  const kind = leadTypeLabel(row);
   return (
     <li className="grid gap-3 border-b py-4 last:border-0 md:grid-cols-[1fr_12rem]">
       <div className="min-w-0 space-y-1">
@@ -52,6 +54,7 @@ function LeadRow({ row, signedIn }: { row: EventLead; signedIn: boolean }) {
           {row.city ? ` · ${row.city}` : ""}
           {row.region ? ` · ${row.region}` : ""}
         </div>
+        {kind && <div className="text-sm font-medium">{kind}</div>}
         {row.host_org && <div className="text-sm">Host: {row.host_org}</div>}
         {needs && <div className="text-sm">Vendor needs: {needs}</div>}
         {row.evidence_quote && <p className="text-sm italic text-muted-foreground">“{row.evidence_quote}”</p>}
