@@ -213,7 +213,8 @@ SEED_CALENDARS: tuple[SeedCalendar, ...] = (
         source_type="vendor_platform",
         url="https://www.eventeny.com/events/",
         permission="restricted",
-        basis="Acceptable Use Policy forbids scraping or automated collection of site content",
+        basis="Acceptable Use Policy bars access other than its public interfaces, "
+        "naming scraping, spidering and crawling",
         audit=("14",),
     ),
     SeedCalendar(
@@ -249,7 +250,7 @@ SEED_CALENDARS: tuple[SeedCalendar, ...] = (
         source_type="aggregator",
         url="https://www.eventbrite.com/d/il--chicago/events/",
         permission="restricted",
-        basis="robots.txt allows /d/ city pages; ToS §13 forbid scraping without written consent. "
+        basis="robots.txt allows /d/ city pages; ToS §13 forbids scraping and automated extraction. "
         "Collected by listings.collect_eventbrite pending Omar's decision; not fetched here",
         audit=("6", "12", "16", "17"),
     ),
