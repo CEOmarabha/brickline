@@ -1,7 +1,8 @@
 """Plain-HTTPS public event calendars for the daily scanner.
 
 Sources (no login):
-  * Chicago Park District outdoor event permits, Socrata pk66-w54g (requestor names never selected)
+  * Chicago Park District outdoor event permits, Socrata pk66-w54g (requestor names never selected),
+    with a freshness note from the portal's load time and the latest reservation date
   * Chicago DCASE special-events map, Socrata xgse-8eg7 (no applicant names)
   * Choose Chicago, Visit Milwaukee, and South Shore CVA public RSS feeds
   * Optional iCal URLs in EVENT_ICAL_URLS
@@ -25,6 +26,7 @@ from engine.collect.http import FetchError, get_json, get_text, robots_allowed
 from engine.leads.event_models import (
     RawEvent,
     chicago_day,
+    chicago_now,
     chicago_today,
     iso_day,
     strip_personal_contacts,
@@ -32,6 +34,11 @@ from engine.leads.event_models import (
 
 CHICAGO = "data.cityofchicago.org"
 PARK_DATASET = "pk66-w54g"
+PARK_META_URL = f"https://{CHICAGO}/api/views/{PARK_DATASET}.json"
+PARK_FRESHNESS_SOURCE = "chicago_park_district_freshness"
+# The portal says "updated weekly". The 33 loads from 2026-03-23 to 2026-11-23 had a median gap of
+# 7.0 days and a 90th percentile of 9.0 days (longest 29.1), so older than 9 days is late.
+PARK_MAX_AGE_DAYS = 9
 # Requestor names are private individuals: never listed in $select (same rule as engine.warehouse DATASETS).
 PARK_SELECT = (
     "organization,park_number,park_facility_name,reservation_start_date,reservation_end_date,"
@@ -152,6 +159,60 @@ def collect_park_district(lo: date | None = None, hi: date | None = None) -> lis
             )
         )
     return out
+
+
+def park_freshness_note(
+    rows_updated_at: int | None, latest_reservation: str | None, now: datetime, window_end: date
+) -> dict:
+    """Scan note for pk66-w54g: last load age (portal `rowsUpdatedAt`, epoch seconds) and reservation horizon."""
+    note: dict[str, Any] = {
+        "source": PARK_FRESHNESS_SOURCE,
+        "max_age_days": PARK_MAX_AGE_DAYS,
+        "window_end": window_end.isoformat(),
+    }
+    problems = []
+    if rows_updated_at is None:
+        note["status"] = "unknown"
+        problems.append("the portal metadata has no rowsUpdatedAt")
+    else:
+        loaded = datetime.fromtimestamp(rows_updated_at, now.tzinfo)
+        age = (now - loaded).total_seconds() / 86400
+        note["rows_updated_at"] = loaded.isoformat()
+        note["age_days"] = round(age, 1)
+        if age > PARK_MAX_AGE_DAYS:
+            note["status"] = "stale"
+            problems.append(
+                f"last loaded {loaded.date().isoformat()}, {age:.1f} days ago (weekly is normal, "
+                f"late after {PARK_MAX_AGE_DAYS})"
+            )
+    latest = _as_date(latest_reservation)
+    note["latest_reservation"] = latest.isoformat() if latest else None
+    if latest is not None and latest < window_end:
+        note.setdefault("status", "short_horizon")
+        problems.append(
+            f"reservations end {latest.isoformat()}, {(window_end - latest).days} days before the "
+            f"scan window ends {window_end.isoformat()}"
+        )
+    note.setdefault("status", "ok")
+    if problems:
+        note["detail"] = "; ".join(problems)
+    return note
+
+
+def check_park_district_freshness(now: datetime | None = None) -> dict:
+    now = now or chicago_now()
+    meta = get_json(PARK_META_URL, timeout=60)
+    if not isinstance(meta, dict):
+        raise FetchError(f"unexpected metadata body for {PARK_DATASET}")
+    rows = _socrata(PARK_DATASET, {"$select": "max(reservation_start_date) AS latest"})
+    latest = rows[0].get("latest") if rows else None
+    updated = meta.get("rowsUpdatedAt")
+    return park_freshness_note(
+        updated if isinstance(updated, int) else None,
+        latest,
+        now,
+        now.date() + timedelta(days=WINDOW_DAYS),
+    )
 
 
 def collect_dcase_special_events(lo: date | None = None, hi: date | None = None) -> list[RawEvent]:

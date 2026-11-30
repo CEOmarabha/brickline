@@ -11,7 +11,14 @@ from pathlib import Path
 from unittest.mock import patch
 from zoneinfo import ZoneInfo
 
-from engine.collect.event_feeds import park_row_wanted
+from engine.collect.event_feeds import (
+    PARK_FRESHNESS_SOURCE,
+    PARK_META_URL,
+    check_park_district_freshness,
+    park_freshness_note,
+    park_row_wanted,
+)
+from engine.collect.http import FetchError
 from engine.collect.social import facebook, session, throttle
 from engine.collect.social import listings as listings_mod
 from engine.collect.social.listings import parse_eventbrite_page
@@ -674,10 +681,76 @@ class ScanGateTests(unittest.TestCase):
                 with patch("engine.leads.event_scan.collect_rss_calendars", return_value=[]):
                     with patch("engine.leads.event_scan.collect_warehouse_cdot", return_value=[]):
                         with patch("engine.leads.event_scan.collect_seed_calendars", return_value=([], [])):
-                            with patch("engine.leads.event_scan.collect_social") as social:
-                                social.return_value = ([], [])
-                                collect_all(public_only=True)
+                            with patch(
+                                "engine.leads.event_scan.check_park_district_freshness", return_value={}
+                            ):
+                                with patch("engine.leads.event_scan.collect_social") as social:
+                                    social.return_value = ([], [])
+                                    collect_all(public_only=True)
         social.assert_called_once_with(authenticated=False)
+
+    def test_freshness_failure_becomes_an_error_note(self):
+        with patch("engine.leads.event_scan.collect_park_district", return_value=[]):
+            with patch("engine.leads.event_scan.collect_dcase_special_events", return_value=[]):
+                with patch("engine.leads.event_scan.collect_rss_calendars", return_value=[]):
+                    with patch("engine.leads.event_scan.collect_warehouse_cdot", return_value=[]):
+                        with patch("engine.leads.event_scan.collect_seed_calendars", return_value=([], [])):
+                            with patch(
+                                "engine.leads.event_scan.check_park_district_freshness",
+                                side_effect=FetchError("HTTP 503"),
+                            ):
+                                with patch("engine.leads.event_scan.collect_social", return_value=([], [])):
+                                    _, notes = collect_all(public_only=True)
+        note = next(n for n in notes if n["source"] == PARK_FRESHNESS_SOURCE)
+        self.assertEqual(note["status"], "error")
+        self.assertIn("HTTP 503", note["detail"])
+
+
+class ParkFreshnessTests(unittest.TestCase):
+    now = datetime(2026, 11, 29, 21, 0, tzinfo=ZoneInfo("America/Chicago"))
+    window_end = date(2027, 3, 29)
+    nov_23_load = 1795472375  # 2026-11-23 16:19:35 America/Chicago, the load seen on 2026-11-29
+
+    def test_weekly_load_within_nine_days_is_not_stale(self):
+        note = park_freshness_note(self.nov_23_load, "2027-04-15T00:00:00.000", self.now, self.window_end)
+        self.assertEqual(note["status"], "ok")
+        self.assertEqual(note["age_days"], 6.2)
+        self.assertNotIn("detail", note)
+
+    def test_load_older_than_nine_days_is_stale(self):
+        later = datetime(2026, 12, 3, 9, 0, tzinfo=ZoneInfo("America/Chicago"))
+        note = park_freshness_note(self.nov_23_load, "2027-04-15", later, self.window_end)
+        self.assertEqual(note["status"], "stale")
+        self.assertIn("last loaded 2026-11-23", note["detail"])
+
+    def test_reservations_ending_before_the_window_are_flagged(self):
+        note = park_freshness_note(self.nov_23_load, "2026-12-31T00:00:00.000", self.now, self.window_end)
+        self.assertEqual(note["status"], "short_horizon")
+        self.assertEqual(note["latest_reservation"], "2026-12-31")
+        self.assertIn("88 days before", note["detail"])
+
+    def test_stale_wins_and_both_problems_are_listed(self):
+        later = datetime(2026, 12, 3, 9, 0, tzinfo=ZoneInfo("America/Chicago"))
+        note = park_freshness_note(self.nov_23_load, "2026-12-31", later, self.window_end)
+        self.assertEqual(note["status"], "stale")
+        self.assertIn("reservations end 2026-12-31", note["detail"])
+
+    def test_missing_load_time_is_unknown(self):
+        note = park_freshness_note(None, None, self.now, self.window_end)
+        self.assertEqual(note["status"], "unknown")
+        self.assertIsNone(note["latest_reservation"])
+
+    def test_check_reads_portal_metadata_and_latest_reservation(self):
+        with patch("engine.collect.event_feeds.get_json") as get_json:
+            get_json.side_effect = [
+                {"rowsUpdatedAt": self.nov_23_load},
+                [{"latest": "2026-12-31T00:00:00.000"}],
+            ]
+            note = check_park_district_freshness(self.now)
+        self.assertEqual(get_json.call_args_list[0].args[0], PARK_META_URL)
+        self.assertIn("max%28reservation_start_date%29", get_json.call_args_list[1].args[0])
+        self.assertEqual(note["status"], "short_horizon")
+        self.assertEqual(note["window_end"], "2027-03-29")
 
 
 if __name__ == "__main__":
