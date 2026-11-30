@@ -119,7 +119,16 @@ def build_rows(raw_items, *, use_llm: bool, stats: dict[str, int] | None = None)
         if item.start:
             try:
                 start = date.fromisoformat(item.start[:10])
-                if start < today - timedelta(days=1) or start > hi:
+                last = event_store.last_day(
+                    {
+                        "source": item.source,
+                        "start": item.start,
+                        "end": item.end,
+                        "text": item.text,
+                        "title": item.title,
+                    }
+                )
+                if (last is not None and last < today - timedelta(days=1)) or start > hi:
                     stats["outside_window"] += 1
                     continue
             except ValueError:

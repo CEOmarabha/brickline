@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 from datetime import date, datetime, time, timedelta
 from pathlib import Path
 from typing import Any
@@ -18,6 +19,11 @@ REVIEWS_OUT = Path("data/event-lead-reviews.json")
 MAX_SHIPPED = 600
 UNSEEN_DAYS = 7
 DIGEST_MAX_AGE_HOURS = 30
+# These tourism RSS feeds carry no event-date element, only pubDate (checked 2026-11-29).
+FEED_DATED_SOURCES = frozenset({"choose_chicago", "visit_milwaukee", "south_shore_cva"})
+STATED_RANGE_RE = re.compile(
+    r"\b(\d{1,2})/(\d{1,2})/(\d{4})\s*(?:to|through|-|–)\s*(\d{1,2})/(\d{1,2})/(\d{4})\b", re.IGNORECASE
+)
 
 
 def _load_items(path: Path) -> dict[str, dict]:
@@ -45,16 +51,43 @@ def load_previous(path: Path = JSON_OUT, state_path: Path | None = None) -> dict
     return out
 
 
+def stated_range(text: str | None) -> tuple[date, date] | None:
+    """The first 'MM/DD/YYYY to MM/DD/YYYY' run stated in an item's text, as the tourism RSS feeds write it."""
+    match = STATED_RANGE_RE.search(text or "")
+    if not match:
+        return None
+    m1, d1, y1, m2, d2, y2 = (int(g) for g in match.groups())
+    try:
+        first, last = date(y1, m1, d1), date(y2, m2, d2)
+    except ValueError:
+        return None
+    return (first, last) if first <= last else None
+
+
+def _day(value: Any) -> date | None:
+    if isinstance(value, str) and len(value) >= 10:
+        try:
+            return date.fromisoformat(value[:10])
+        except ValueError:
+            return None
+    return None
+
+
 def last_day(row: dict) -> date | None:
-    """The event's last day: its end date when it is on or after the start, otherwise the start."""
-    days = []
-    for field in ("start", "end"):
-        value = row.get(field)
-        if isinstance(value, str) and len(value) >= 10:
-            try:
-                days.append(date.fromisoformat(value[:10]))
-            except ValueError:
-                pass
+    """The event's last day, or None when the item carries no event date.
+
+    Feed-dated sources store the RSS pubDate as start (Deer District Holiday Market: stored Nov 25 and
+    Nov 29, runs Nov 20 to Dec 6), so for them only an end date or a run stated in the text counts; an item
+    with neither is undated. Elsewhere it is the latest of start and end, extended to the end of a stated
+    run when the stored date is not after it."""
+    stated = stated_range(row.get("text")) or stated_range(row.get("title"))
+    end = _day(row.get("end"))
+    if row.get("source") in FEED_DATED_SOURCES:
+        days = [d for d in (end, stated[1] if stated else None) if d is not None]
+        return max(days) if days else None
+    days = [d for d in (_day(row.get("start")), end) if d is not None]
+    if stated and (not days or min(days) <= stated[1]):
+        days.append(stated[1])
     return max(days) if days else None
 
 

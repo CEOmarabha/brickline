@@ -18,7 +18,7 @@ from engine.collect.social.listings import parse_eventbrite_page
 from engine.collect.social.providers import page_looks_blocked, tavily_enabled
 from engine.leads import event_extract, event_store
 from engine.leads.event_models import RawEvent, strip_personal_contacts
-from engine.leads.event_scan import check_digest_age, collect_all, run
+from engine.leads.event_scan import build_rows, check_digest_age, collect_all, run
 
 
 class ParkSliceTests(unittest.TestCase):
@@ -343,6 +343,82 @@ class HygieneTests(unittest.TestCase):
         for name, (row, reason) in cases.items():
             with self.subTest(name):
                 self.assertEqual(event_store.drop_reason(row, HYGIENE_NOW), reason)
+
+    def test_feed_dated_rss_item_still_running_is_not_past(self):
+        # Visit Milwaukee RSS stores the feed's date as start; the text states the real run.
+        text = (
+            "11/20/2026 to 12/06/2026 - Friday, Nov 20: 4:00pm - 9:00pm Saturday, Nov 21 : 12:00pm - 10:00pm"
+        )
+        nov_25 = _lead("deer-25", start="2026-11-25", text=text, source="visit_milwaukee")
+        nov_29 = _lead("deer-29", start="2026-11-29", text=text, source="visit_milwaukee")
+        for row in (nov_25, nov_29):
+            with self.subTest(row["item_hash"]):
+                self.assertEqual(event_store.last_day(row), date(2026, 12, 6))
+                self.assertIsNone(event_store.drop_reason(row, HYGIENE_NOW))
+                self.assertIsNone(event_store.drop_reason(row, datetime(2026, 12, 6, 20, 0, tzinfo=CHI)))
+                self.assertEqual(
+                    event_store.drop_reason(row, datetime(2026, 12, 7, 7, 0, tzinfo=CHI)), "past"
+                )
+
+    def test_feed_date_alone_never_makes_an_item_past(self):
+        cases = {
+            "no_date_in_text": _lead(
+                "winterland", start="2026-11-25", source="choose_chicago", text="Winterland at Gallagher Way"
+            ),
+            "open_ended": _lead(
+                "weekly",
+                start="2026-11-25",
+                source="south_shore_cva",
+                text="Starting 09/23/2026 - Wednesdays",
+            ),
+        }
+        for name, row in cases.items():
+            with self.subTest(name):
+                self.assertIsNone(event_store.last_day(row))
+                self.assertIsNone(event_store.drop_reason(row, HYGIENE_NOW))
+        one_day = _lead(
+            "plod", start="2026-11-26", source="south_shore_cva", text="11/26/2026 to 11/26/2026 - Run"
+        )
+        self.assertEqual(event_store.drop_reason(one_day, HYGIENE_NOW), "past")
+        unseen = dict(cases["no_date_in_text"], last_seen="2026-11-20T07:00:00-06:00")
+        self.assertEqual(event_store.drop_reason(unseen, HYGIENE_NOW), "unseen")
+        permit = _lead(
+            "permit", start="2026-11-25", source="chicago_park_district", text="Starting 09/23/2026"
+        )
+        self.assertEqual(event_store.drop_reason(permit, HYGIENE_NOW), "past")
+
+    def test_stated_range_is_ignored_when_it_ended_before_the_stored_date(self):
+        row = _lead("x", start="2026-11-25", text="Last year: 11/01/2025 to 11/30/2025")
+        self.assertEqual(event_store.last_day(row), date(2026, 11, 25))
+        self.assertEqual(event_store.drop_reason(row, HYGIENE_NOW), "past")
+        self.assertIsNone(event_store.stated_range("13/40/2026 to 12/06/2026"))
+        self.assertIsNone(event_store.stated_range("12/06/2026 to 11/20/2026"))
+
+    def test_scan_window_keeps_feed_dated_item_that_is_still_running(self):
+        item = RawEvent(
+            source="visit_milwaukee",
+            source_url="https://www.visitmilwaukee.org/event/deer-district-holiday-market/22768/",
+            title="Deer District Holiday Market",
+            start="2026-11-25",
+            city="Milwaukee",
+            region="milwaukee_se_wi",
+            text="11/20/2026 to 12/06/2026 - Friday, Nov 20: 4:00pm - 9:00pm",
+        )
+        stale = RawEvent(
+            source="visit_milwaukee",
+            source_url="https://www.visitmilwaukee.org/event/old/1/",
+            title="Old Fair",
+            start="2026-11-25",
+            city="Milwaukee",
+            region="milwaukee_se_wi",
+            text="11/20/2026 to 11/26/2026",
+        )
+        stats: dict[str, int] = {}
+        with patch("engine.leads.event_scan.chicago_today", return_value=date(2026, 11, 30)):
+            with patch("engine.leads.event_extract.in_fence", return_value=True):
+                rows = build_rows([item, stale], use_llm=False, stats=stats)
+        self.assertEqual([r["title"] for r in rows], ["Deer District Holiday Market"])
+        self.assertEqual(stats["outside_window"], 1)
 
     def test_shipped_list_and_digest_hold_back_past_and_unseen_but_state_keeps_them(self):
         items = [
