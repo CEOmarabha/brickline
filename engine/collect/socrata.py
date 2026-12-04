@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import time
 import urllib.parse
 from pathlib import Path
 
@@ -20,10 +21,12 @@ def export_csv(
     page_size: int = 200_000,
     log=print,
     prefix: str = "page-",
+    page_log: list[dict] | None = None,
 ) -> list[Path]:
     """Download every row matching `where` as CSV pages ordered by the internal row id.
 
-    Pages are written atomically, so an interrupted run can resume where it stopped.
+    Pages are written atomically, so an interrupted run can resume where it stopped. Each page downloaded (not
+    each cached one) appends {page, offset, rows, bytes, seconds} to `page_log` when given.
     """
     out_dir.mkdir(parents=True, exist_ok=True)
     pages: list[Path] = []
@@ -35,13 +38,21 @@ def export_csv(
             if where:
                 params["$where"] = where
             url = f"https://{domain}/resource/{dataset}.csv?{urllib.parse.urlencode(params)}"
+            t0 = time.monotonic()
             body = get_bytes(url)
+            seconds = time.monotonic() - t0
             tmp = path.with_suffix(".tmp")
             tmp.write_bytes(body)
             tmp.rename(path)
-            log(f"  {dataset}: page {offset // page_size} ({len(body) / 1e6:.1f} MB)")
+            log(f"  {dataset}: page {offset // page_size} ({len(body) / 1e6:.1f} MB, {seconds:.1f} s)")
+            fetched = {"page": path.name, "offset": offset, "bytes": len(body), "seconds": round(seconds, 3)}
+        else:
+            fetched = None
         pages.append(path)
-        if count_rows(path) < page_size:
+        rows = count_rows(path)
+        if fetched is not None and page_log is not None:
+            page_log.append(fetched | {"rows": rows})
+        if rows < page_size:
             return pages
         offset += page_size
 

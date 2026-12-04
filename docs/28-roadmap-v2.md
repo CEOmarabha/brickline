@@ -14,7 +14,7 @@
 | X5 | Single-pass `permit_parties` | A | **done** (`44f1143`) |
 | X6 | Request, LLM and stage metrics | A | **done** (`def38fe`) |
 | X7 | Socrata keyset paging and incremental sync | A | next |
-| X8 | Warehouse sync/build metrics; skip unchanged steps | A | next |
+| X8 | Warehouse sync/build metrics; skip unchanged steps | A | in review (built 2026-11-30; no-change rerun 1.6% of a full build) |
 | X9 | Event-store hygiene + digest freshness alert | B | in review (gate fix done in `5b5f46f`) |
 | X10 | Structured event metadata (JSON-LD, iCal) | B | built (2026-11-29) |
 | X11 | Purchasing-intent rules fix + B-INT seed set | B | next |
@@ -75,8 +75,10 @@ Each block: existing implementation · problem · evidence · expected benefit �
 - *Cost:* a step timer in `build`, a manifest of input hashes.
 - *Success:* metrics file per run; a no-change rerun finishes in < 10% of a full build.
 - *Test:* run twice; byte-identical outputs (the lab's md5 rule).
-- *Rollback:* ignore the manifest.
+- *Rollback:* ignore the manifest (`--force`, or delete `data/build-manifest.json`).
 - *Unlocks:* X21, cost per refresh.
+- *Built (2026-11-30):* `warehouse sync` writes `data/metrics/warehouse-sync-<time>.json` (per source seconds, HTTP requests/bytes/retries, files and bytes on disk; per downloaded Socrata page its offset, rows, bytes, seconds; written even when a source fails). `warehouse build` is 31 named steps, each fingerprinted by its SQL, the md5 of every input file and the DuckDB version; it writes `warehouse-build-<time>.json` (status `unchanged`/`partial`/`full`/`forced`, per table built/reused, seconds, rows, input files and bytes). Unchanged steps are reused from a copy of the previous file; nothing changed leaves the warehouse untouched. `python -m engine.pipeline snapshot events lifecycles` reruns a step only when its warehouse fingerprint, engine source files, declared inputs or env changed, or an output was edited; `refresh-data.sh --force` rebuilds everything. Metrics hold only times, counts and sizes.
+- *Measured (2026-11-30, this VM, full download of all sources, 2.07 GB raw):* build on `main` 24.4 s; first build with manifest 27.4 s (includes 2.9 s hashing 224 files); no-change rerun 0.45 s (1.6%); identical re-download of two datasets 0.51 s (unchanged); one changed page 1.1 s (partial); `--force` 24.4 s. `snapshot`+`events`+`lifecycles` 38.5 s on `main`, 42.0 s first run, 0.23 s no-change rerun (0.5%). All 31 tables equal `main`'s build (EXCEPT ALL both ways) after full, partial and forced builds; `snapshot.json`, `events.json`, `lifecycles.json` and the lifecycles finding are md5-identical to `main` across two runs each. Sync was not timed end to end: the CDOT dataset `pubx-yq2d` returned HTTP 503 twice and the download ran in three parts (sr311 alone 1,634 s; CDOT dumpsters 782 s) [M].
 
 **X9 — Event-store hygiene and freshness alert.**
 - *Existing:* merge keeps every item forever; the gate bug produced no digest for 3 days.

@@ -83,7 +83,7 @@ flowchart LR
 3. **No CI before this branch.** Both fork PRs merged 1–6 minutes after opening [M].
 4. **Full re-download every week.** `refresh-data.sh` deletes 25 raw dataset directories before `sync`.
 5. **Deep-offset paging.** Socrata pages are requested by `$offset`; the permits page at offset 400,000 took 157 s against 27 s for the first page [M].
-6. **Monolithic build.** `warehouse build` rebuilds every table and records no per-step timing, so nothing downstream can be skipped when inputs are unchanged.
+6. **Monolithic build.** `warehouse build` rebuilt every table and recorded no per-step timing, so nothing downstream could be skipped when inputs were unchanged. *Addressed by X8 (2026-11-30):* per-step fingerprints and metrics; a no-change rerun takes 0.45 s against 27.4 s [M].
 7. **Event store never forgets.** 72 of 367 stored scanner leads are dated in the past and 80 were not seen in the latest run, yet all stay in the shipped snapshot [M].
 8. **Silent fallbacks.** Without `DATABASE_URL` the server uses in-memory PGlite and the review JSON on local disk; nothing warns on a published host.
 9. **Single-owner assumptions.** Tenant isolation is `owner_id` filters in application code; no row-level security, no isolation tests.
@@ -176,8 +176,8 @@ All [U] from this environment: deals, lead statuses, quotes and fees live in the
 | Event-scan stage timings, drops, new/changed | none | `data/metrics/event-scan-<date>.json` | **done** |
 | LLM tokens, parse success (scanner) | none | `event_extract.llm_stats()` | **done** |
 | Assistant tokens, rounds, tool calls, result size, latency, outcome | count only | `assistant_usage` columns (migration 010) | **done** |
-| Warehouse sync per dataset (pages, bytes, seconds) and build per table (rows, seconds) | page log lines only | `data/metrics/warehouse-<date>.json` | to do (experiment X8) |
-| Weekly refresh per step | none | timestamps in `refresh-data.sh` | to do |
+| Warehouse sync per dataset (pages, bytes, seconds) and build per table (rows, seconds) | page log lines only | `data/metrics/warehouse-sync-<time>.json`, `warehouse-build-<time>.json` | **done** (X8) |
+| Weekly refresh per step | none | `data/metrics/app-data-<time>.json` for snapshot, events, lifecycles (ran/skipped, seconds, output sizes) | partly done (X8); pest, buyers, prospects, contacts untimed |
 | Route latency and snapshot load in production | none | one structured log line per request, later OpenTelemetry | to do |
 | Dollar cost | none | price table with verification date (`24-research-registry.md` §5) × recorded tokens | to do |
 | Business funnel per source, founder hours per deal | funnel exists on `/deals`; hours missing | export weekly; add `founder_minutes` to deals (X15) | to do |
